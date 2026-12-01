@@ -626,46 +626,52 @@ export default function HomePage() {
 
             {participants.length > 0 && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {participants.map((card) => (
-                  <div
-                    key={card.index}
-                    className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-3"
-                  >
-                    <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
-                      <h3 className="text-xs font-semibold text-emerald-400">
-                        {card.label}
-                      </h3>
-                      <span className="text-[11px] text-slate-400 truncate">
-                        {card.loading ? "Réflexion en cours..." : card.modelUsed}
-                      </span>
+                {participants.map((card) => {
+                  const llmTitle =
+                    card.modelUsed && card.modelUsed !== "auto..." && card.modelUsed !== "en attente..."
+                      ? card.modelUsed
+                      : modelSelectionMode === "manual"
+                        ? selectedModels[card.index] || `LLM #${card.index + 1}`
+                        : `LLM #${card.index + 1}`;
+
+                  return (
+                    <div
+                      key={card.index}
+                      className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-3"
+                    >
+                      <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                        <h3 className="text-xs font-semibold text-emerald-400 break-all">
+                          {llmTitle}
+                        </h3>
+                        <span className="text-[11px] text-slate-400 shrink-0">
+                          {card.loading ? t.thinkingLabel : "OK"}
+                        </span>
+                      </div>
+
+                      {card.turn1 ? (
+                        <div className="space-y-1">
+                          <p className="text-[11px] uppercase tracking-wider text-slate-400">
+                            {t.turn1Label}
+                          </p>
+                          <p className="text-sm whitespace-pre-line">{card.turn1}</p>
+                        </div>
+                      ) : (
+                        <p className="text-xs text-slate-500 italic">{t.waitingTurn1}</p>
+                      )}
+
+                      {card.turn2 && (
+                        <div className="border-t border-slate-800 pt-2.5 space-y-1">
+                          <p className="text-[11px] uppercase tracking-wider text-amber-300/90">
+                            {t.turn2Label}
+                          </p>
+                          <p className="text-sm whitespace-pre-line">{card.turn2}</p>
+                        </div>
+                      )}
                     </div>
-
-                    {card.turn1 ? (
-                      <div className="space-y-1">
-                        <p className="text-[11px] uppercase tracking-wider text-slate-400">
-                          Tour 1
-                        </p>
-                        <p className="text-sm whitespace-pre-line">{card.turn1}</p>
-                      </div>
-                    ) : (
-                      <p className="text-xs text-slate-500 italic">
-                        En attente de la contribution du Tour 1...
-                      </p>
-                    )}
-
-                    {card.turn2 && (
-                      <div className="border-t border-slate-800 pt-2.5 space-y-1">
-                        <p className="text-[11px] uppercase tracking-wider text-amber-300/90">
-                          Tour 2 (Réponse à la relance)
-                        </p>
-                        <p className="text-sm whitespace-pre-line">{card.turn2}</p>
-                      </div>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
-
             {followUp && (
               <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-2">
                 <h3 className="text-xs uppercase tracking-wider text-amber-300 font-semibold">

@@ -209,10 +209,12 @@ export async function POST(req: Request) {
     async function askParticipant(
       preferredModel: string,
       systemPrompt: string,
-      userMessage: string
+      userMessage: string,
+      isManual: boolean
     ): Promise<{ modelUsed: string; text: string }> {
-      const candidates =
-        preferredModel === "openrouter/free"
+      const candidates = isManual
+        ? [preferredModel]
+        : preferredModel === "openrouter/free"
           ? ["openrouter/free"]
           : [preferredModel, "openrouter/free"];
 
@@ -233,12 +235,19 @@ export async function POST(req: Request) {
           if (text) {
             return { modelUsed: completion.model || model, text };
           }
-        } catch {
-          // Repli sur openrouter/free
+        } catch (err) {
+          if (isManual) {
+            const msg =
+              err instanceof Error ? err.message : "Erreur d'appel au modèle";
+            return {
+              modelUsed: model,
+              text: `[${model}] ${msg}`,
+            };
+          }
         }
       }
       return {
-        modelUsed: "indisponible",
+        modelUsed: preferredModel || "indisponible",
         text: "Aucun modèle gratuit n'a répondu dans le délai imparti.",
       };
     }
