@@ -38,6 +38,16 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   });
 }
 
+function isRateLimitError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return (
+    msg.includes("429") ||
+    msg.toLowerCase().includes("rate limit") ||
+    msg.toLowerCase().includes("free-models-per-day") ||
+    msg.toLowerCase().includes("quota")
+  );
+}
+
 async function discoverLiveFreeModels(
   openrouterKey: string,
   desiredCount: number
@@ -50,7 +60,7 @@ async function discoverLiveFreeModels(
     if (!res.ok) return FREE_MODEL_CANDIDATES.slice(0, desiredCount);
 
     const json = (await res.json()) as {
-      data?: Array<{ id?: string; pricing?: { prompt?: string; completion?: string } }>;
+      data?: Array<{ id?: string }>;
     };
     const liveFree = (json.data ?? [])
       .map((m) => m.id)
@@ -59,7 +69,6 @@ async function discoverLiveFreeModels(
           typeof id === "string" && (id.endsWith(":free") || id === "openrouter/free")
       );
 
-    // Priorise les candidats connus s'ils sont présents en direct, puis complète avec d'autres modèles :free actifs
     const prioritized = FREE_MODEL_CANDIDATES.filter((id) => liveFree.includes(id));
     const extras = liveFree.filter((id) => !prioritized.includes(id));
     const combined = [...prioritized, ...extras];
@@ -157,17 +166,17 @@ export async function POST(req: Request) {
     const orchTimeout = Number(orchestratorTimeoutMs) || 25000;
     const partTimeout = Number(participantTimeoutMs) || 25000;
     const topicRef = String(topic || payload?.topic || "").trim();
+    const isManual = modelSelectionMode === "manual";
     const langRule =
       "CRITICAL LANGUAGE RULE: Write your entire response strictly in the exact same language as the user's topic / problem statement. Never switch languages.";
 
-    const resolvedModels: string[] =
-      modelSelectionMode === "manual" && Array.isArray(selectedModels)
-        ? Array.from({ length: count }, (_, i) =>
-            typeof selectedModels[i] === "string" && selectedModels[i].trim()
-              ? selectedModels[i].trim()
-              : "openrouter/free"
-          )
-        : await discoverLiveFreeModels(openrouterKey, count);
+    const resolvedModels: string[] = isManual && Array.isArray(selectedModels)
+      ? Array.from({ length: count }, (_, i) =>
+          typeof selectedModels[i] === "string" && selectedModels[i].trim()
+            ? selectedModels[i].trim()
+            : "openrouter/free"
+        )
+      : await discoverLiveFreeModels(openrouterKey, count);
 
     const activeParticipants = Array.from({ length: count }, (_, idx) => ({
       id: resolvedModels[idx] || "openrouter/free",
@@ -181,42 +190,86 @@ export async function POST(req: Request) {
       apiKey: openrouterKey,
     });
 
-    async function askGemini(prompt: string): Promise<string> {
-      const models = ["gemini-3.8-flash", "gemini-3.8-flash-lite", "gemini-3.8-pro"];
-      for (const model of models) {
+    async function askOrchestrator(
+      prompt: string
+    ): Promise<{ text: string; modelUsed: string; notice?: string }> {
+      const geminiModels = [
+        "gemini-3.8-flash",
+        "gemini-3.8-flash-lite",
+        "gemini-3.8-pro",
+      ];
+
+      let geminiHitQuota = false;
+
+      for (const model of geminiModels) {
         try {
           const res = await withTimeout(
             ai.models.generateContent({ model, contents: prompt }),
             orchTimeout,
             `Gemini (${model})`
           );
-          if (res.text) return res.text;
-        } catch {
-          // Essaie le modèle suivant
+          if (res.text) {
+            return { text: res.text, modelUsed: model };
+          }
+        } catch (err) {
+          if (isRateLimitError(err)) {
+            geminiHitQuota = true;
+          }
         }
       }
-      const fallback = await withTimeout(
-        openrouter.chat.completions.create({
-          model: "openrouter/free",
-          messages: [{ role: "user", content: prompt }],
-        }),
-        orchTimeout,
-        "Secours OpenRouter"
-      );
-      return fallback.choices[0]?.message?.content ?? "Aucune réponse générée.";
+
+      // Bascule vers OpenRouter si Gemini est indisponible ou à bout de quota
+      try {
+        const fallback = await withTimeout(
+          openrouter.chat.completions.create({
+            model: "openrouter/free",
+            messages: [{ role: "user", content: prompt }],
+          }),
+          orchTimeout,
+          "Orchestration de secours (OpenRouter)"
+        );
+        const text = fallback.choices[0]?.message?.content;
+        if (text) {
+          return {
+            text,
+            modelUsed: fallback.model || "openrouter/free",
+            notice: geminiHitQuota
+              ? "Quota/limite Gemini atteinte : bascule de l'orchestrateur sur OpenRouter (openrouter/free)."
+              : "Gemini indisponible dans le délai : bascule de l'orchestrateur sur OpenRouter (openrouter/free).",
+          };
+        }
+      } catch (err) {
+        if (isRateLimitError(err)) {
+          return {
+            text: "Limite quotidienne des modèles gratuits OpenRouter atteinte (429 free-models-per-day).",
+            modelUsed: "limite-429",
+            notice:
+              "Limite quotidienne OpenRouter atteinte (429 free-models-per-day). Ajoutez 10 crédits sur https://openrouter.ai/settings/credits pour débloquer 1000 requêtes/jour.",
+          };
+        }
+      }
+
+      return {
+        text: "Aucun moteur d'orchestration n'a pu répondre dans le délai imparti.",
+        modelUsed: "indisponible",
+        notice:
+          "Orchestration en échec : vérifiez vos quotas/crédits ou augmentez le timeout de l'orchestrateur.",
+      };
     }
 
     async function askParticipant(
       preferredModel: string,
       systemPrompt: string,
       userMessage: string,
-      isManual: boolean
-    ): Promise<{ modelUsed: string; text: string }> {
-      const candidates = isManual
+      manualMode: boolean
+    ): Promise<{ modelUsed: string; text: string; notice?: string }> {
+      const candidates = manualMode
         ? [preferredModel]
         : preferredModel === "openrouter/free"
           ? ["openrouter/free"]
           : [preferredModel, "openrouter/free"];
+
+      let hitDailyLimit = false;
 
       for (const model of candidates) {
         try {
@@ -236,16 +289,54 @@ export async function POST(req: Request) {
             return { modelUsed: completion.model || model, text };
           }
         } catch (err) {
-          if (isManual) {
+          if (isRateLimitError(err)) {
+            hitDailyLimit = true;
+          }
+          if (manualMode) {
             const msg =
               err instanceof Error ? err.message : "Erreur d'appel au modèle";
             return {
               modelUsed: model,
               text: `[${model}] ${msg}`,
+              notice: isRateLimitError(err)
+                ? `Limite quotidienne OpenRouter atteinte (429 free-models-per-day) pour ${model}. Ajoutez 10 crédits sur https://openrouter.ai/settings/credits pour débloquer 1000 requêtes/jour.`
+                : undefined,
             };
           }
         }
       }
+
+      // Bascule vers Gemini si OpenRouter est bloqué par la limite quotidienne (429)
+      if (hitDailyLimit) {
+        try {
+          const geminiFallback = await withTimeout(
+            ai.models.generateContent({
+              model: "gemini-3.8-flash-lite",
+              contents: `${systemPrompt}\n\n${userMessage}`,
+            }),
+            partTimeout,
+            "Secours Gemini"
+          );
+          if (geminiFallback.text) {
+            return {
+              modelUsed: "gemini-3.8-flash-lite (bascule)",
+              text: geminiFallback.text,
+              notice:
+                "Limite quotidienne OpenRouter (429 free-models-per-day) atteinte : bascule automatique sur Gemini.",
+            };
+          }
+        } catch {
+          // Ignore si Gemini échoue aussi
+        }
+
+        return {
+          modelUsed: preferredModel || "limite-429",
+          text: "Limite quotidienne des modèles gratuits OpenRouter atteinte (429 free-models-per-day).",
+          notice:
+            "Limite quotidienne OpenRouter atteinte (429 free-models-per-day). Ajoutez 10 crédits sur https://openrouter.ai/settings/credits pour débloquer 1000 requêtes/jour.",
+        };
+      }
+
       return {
         modelUsed: preferredModel || "indisponible",
         text: "Aucun modèle gratuit n'a répondu dans le délai imparti.",
@@ -272,7 +363,7 @@ export async function POST(req: Request) {
     }
 
     if (step === "framing") {
-      const framing = await askGemini(
+      const orchRes = await askOrchestrator(
         `${langRule}
 User topic / idea: "${topicRef}"
 You are a rigorous philosophical and scientific debate orchestrator.
@@ -282,10 +373,13 @@ Formulate a clear, sharp problem statement (max 4 lines) opening a multi-perspec
         debate_id: debateId,
         round_number: 1,
         speaker_role: "orchestrator",
-        model_used: "gemini-3.8-flash",
-        content: framing,
+        model_used: orchRes.modelUsed,
+        content: orchRes.text,
       });
-      return NextResponse.json({ framing });
+      return NextResponse.json({
+        framing: orchRes.text,
+        notice: orchRes.notice,
+      });
     }
 
     if (step === "participant_turn1") {
@@ -298,7 +392,7 @@ Be concise (max 140 words), sharp, with no introductory filler.`;
         p.id,
         sys,
         `User topic: "${topicRef}"\nProblem statement: ${framing}`,
-        modelSelectionMode === "manual"
+        isManual
       );
 
       await supabase.from("debate_messages").insert({
@@ -314,6 +408,7 @@ Be concise (max 140 words), sharp, with no introductory filler.`;
         label: p.label,
         modelUsed: reply.modelUsed,
         text: reply.text,
+        notice: reply.notice,
       });
     }
 
@@ -323,7 +418,7 @@ Be concise (max 140 words), sharp, with no introductory filler.`;
         .map((r) => `- ${r.label}: ${r.text}`)
         .join("\n");
 
-      const followUp = await askGemini(
+      const orchRes = await askOrchestrator(
         `${langRule}
 User topic: "${topicRef}"
 Problem statement: ${framing}
@@ -338,11 +433,14 @@ Analyze convergences, tensions, and blind spots across these arguments, then ask
         debate_id: debateId,
         round_number: 2,
         speaker_role: "orchestrator",
-        model_used: "gemini-3.8-flash",
-        content: followUp,
+        model_used: orchRes.modelUsed,
+        content: orchRes.text,
       });
 
-      return NextResponse.json({ followUp });
+      return NextResponse.json({
+        followUp: orchRes.text,
+        notice: orchRes.notice,
+      });
     }
 
     if (step === "participant_turn2") {
@@ -352,12 +450,7 @@ Analyze convergences, tensions, and blind spots across these arguments, then ask
 You are ${p.label}. ${p.angle}
 Respond rigorously to the follow-up question and competing viewpoints (max 140 words).`;
       const msg = `User topic: "${topicRef}"\nProblem statement: ${framing}\nYour Round 1 argument: ${reply1Text}\nOrchestrator follow-up: ${followUp}`;
-      const reply = await askParticipant(
-        p.id,
-        sys,
-        msg,
-        modelSelectionMode === "manual"
-      );
+      const reply = await askParticipant(p.id, sys, msg, isManual);
 
       await supabase.from("debate_messages").insert({
         debate_id: debateId,
@@ -372,6 +465,7 @@ Respond rigorously to the follow-up question and competing viewpoints (max 140 w
         label: p.label,
         modelUsed: reply.modelUsed,
         text: reply.text,
+        notice: reply.notice,
       });
     }
 
@@ -384,7 +478,7 @@ Respond rigorously to the follow-up question and competing viewpoints (max 140 w
         .map((r) => `- ${r.label}: ${r.text}`)
         .join("\n");
 
-      const summary = await askGemini(
+      const orchRes = await askOrchestrator(
         `${langRule}
 User topic: "${topicRef}"
 Problem statement: ${framing}
@@ -406,10 +500,13 @@ Write a structured 3-part report:
 
       await supabase
         .from("debates")
-        .update({ status: "completed", consensus_summary: summary })
+        .update({ status: "completed", consensus_summary: orchRes.text })
         .eq("id", debateId);
 
-      return NextResponse.json({ summary });
+      return NextResponse.json({
+        summary: orchRes.text,
+        notice: orchRes.notice,
+      });
     }
 
     return NextResponse.json({ error: "Étape inconnue." }, { status: 400 });

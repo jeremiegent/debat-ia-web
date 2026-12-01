@@ -72,6 +72,7 @@ export default function HomePage() {
   const [running, setRunning] = useState(false);
   const [progressLabel, setProgressLabel] = useState<string | null>(null);
   const [stepIndex, setStepIndex] = useState<number>(0);
+  const [engineNotice, setEngineNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [activeDebateId, setActiveDebateId] = useState<string | null>(null);
@@ -126,6 +127,7 @@ export default function HomePage() {
 
   async function openSavedDebate(item: DebateRecord) {
     setErrorMsg(null);
+    setEngineNotice(null);
     setProgressLabel(null);
     setStepIndex(0);
 
@@ -254,12 +256,16 @@ export default function HomePage() {
     if (!res.ok) {
       throw new Error(data.error || `Erreur à l'étape ${step}`);
     }
+    if (data.notice) {
+      setEngineNotice(data.notice);
+    }
     return data;
   }
 
   async function startDebate(e: React.FormEvent) {
     e.preventDefault();
     setErrorMsg(null);
+    setEngineNotice(null);
     setFraming(null);
     setFollowUp(null);
     setSummary(null);
@@ -512,7 +518,6 @@ export default function HomePage() {
         </header>
 
         <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Colonne gauche */}
           <div className="space-y-6">
             <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-3">
               <div className="flex items-center justify-between">
@@ -592,7 +597,6 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* Colonne droite */}
           <div className="lg:col-span-2 space-y-6">
             <form
               onSubmit={startDebate}
@@ -628,7 +632,6 @@ export default function HomePage() {
                 className="w-full rounded-lg bg-slate-950 border border-slate-800 p-3 text-sm"
               />
 
-              {/* Timeouts toujours visibles */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                 <div>
                   <label
@@ -673,12 +676,8 @@ export default function HomePage() {
                 </div>
               </div>
 
-              {/* Mode de sélection des modèles */}
               <div className="space-y-2.5 border-t border-slate-800/80 pt-3">
-                <label
-                  htmlFor="modelMode"
-                  className="block text-xs text-slate-400"
-                >
+                <label htmlFor="modelMode" className="block text-xs text-slate-400">
                   {t.modelModeLabel}
                 </label>
                 <select
@@ -742,6 +741,15 @@ export default function HomePage() {
                       style={{ width: `${(stepIndex / 5) * 100}%` }}
                     />
                   </div>
+                </div>
+              )}
+
+              {engineNotice && (
+                <div className="rounded-xl border border-amber-700/60 bg-amber-950/30 p-3.5 text-xs text-amber-200 space-y-1">
+                  <p className="font-semibold text-amber-300">
+                    Notification moteur / quota
+                  </p>
+                  <p>{engineNotice}</p>
                 </div>
               )}
 
