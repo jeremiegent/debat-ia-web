@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Meta-AI Confrontation",
+  title: "AI Arena",
   description:
     "Multi-AI philosophical and scientific debate arena with parallel orchestration.",
 };

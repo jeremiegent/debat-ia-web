@@ -297,7 +297,8 @@ Be concise (max 140 words), sharp, with no introductory filler.`;
       const reply = await askParticipant(
         p.id,
         sys,
-        `User topic: "${topicRef}"\nProblem statement: ${framing}`
+        `User topic: "${topicRef}"\nProblem statement: ${framing}`,
+        modelSelectionMode === "manual"
       );
 
       await supabase.from("debate_messages").insert({
@@ -351,7 +352,12 @@ Analyze convergences, tensions, and blind spots across these arguments, then ask
 You are ${p.label}. ${p.angle}
 Respond rigorously to the follow-up question and competing viewpoints (max 140 words).`;
       const msg = `User topic: "${topicRef}"\nProblem statement: ${framing}\nYour Round 1 argument: ${reply1Text}\nOrchestrator follow-up: ${followUp}`;
-      const reply = await askParticipant(p.id, sys, msg);
+      const reply = await askParticipant(
+        p.id,
+        sys,
+        msg,
+        modelSelectionMode === "manual"
+      );
 
       await supabase.from("debate_messages").insert({
         debate_id: debateId,

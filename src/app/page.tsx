@@ -3,7 +3,17 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { UI_TEXT, type UiLang } from "@/lib/i18n";
 import type { User } from "@supabase/supabase-js";
+
+const FREE_MODELS = [
+  "meta-llama/llama-3.3-70b-instruct:free",
+  "qwen/qwen-2.5-72b-instruct:free",
+  "mistralai/mistral-small-3.1-24b-instruct:free",
+  "google/gemma-3-27b-it:free",
+  "deepseek/deepseek-r1-0528:free",
+  "openrouter/free",
+];
 
 interface DebateRecord {
   id: string;
@@ -33,6 +43,9 @@ interface StoredMessage {
 export default function HomePage() {
   const supabase = createClient();
 
+  const [uiLang, setUiLang] = useState<UiLang>("fr");
+  const t = UI_TEXT[uiLang];
+
   const [user, setUser] = useState<User | null>(null);
   const [loadingAuth, setLoadingAuth] = useState(true);
 
@@ -44,6 +57,17 @@ export default function HomePage() {
   const [openrouterKey, setOpenrouterKey] = useState("");
 
   const [participantCount, setParticipantCount] = useState<number>(3);
+  const [modelSelectionMode, setModelSelectionMode] = useState<"auto" | "manual">("auto");
+  const [selectedModels, setSelectedModels] = useState<string[]>([
+    FREE_MODELS[0],
+    FREE_MODELS[1],
+    FREE_MODELS[2],
+    FREE_MODELS[3],
+    FREE_MODELS[4],
+  ]);
+  const [orchestratorTimeoutMs, setOrchestratorTimeoutMs] = useState<number>(25000);
+  const [participantTimeoutMs, setParticipantTimeoutMs] = useState<number>(25000);
+
   const [topic, setTopic] = useState("");
   const [running, setRunning] = useState(false);
   const [progressLabel, setProgressLabel] = useState<string | null>(null);
@@ -59,6 +83,10 @@ export default function HomePage() {
   const [history, setHistory] = useState<DebateRecord[]>([]);
 
   useEffect(() => {
+    const savedLang = localStorage.getItem("debat_ui_lang") as UiLang | null;
+    if (savedLang && savedLang in UI_TEXT) {
+      setUiLang(savedLang);
+    }
     setGeminiKey(localStorage.getItem("debat_gemini_key") || "");
     setOpenrouterKey(localStorage.getItem("debat_openrouter_key") || "");
 
@@ -78,6 +106,15 @@ export default function HomePage() {
     };
   }, []);
 
+  function handleLangChange(nextLang: UiLang) {
+    setUiLang(nextLang);
+    localStorage.setItem("debat_ui_lang", nextLang);
+  }
+
+  function updateParticipantModel(idx: number, modelId: string) {
+    setSelectedModels((prev) => prev.map((m, i) => (i === idx ? modelId : m)));
+  }
+
   async function loadHistory() {
     const { data } = await supabase
       .from("debates")
@@ -95,7 +132,7 @@ export default function HomePage() {
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token;
     if (!accessToken) {
-      setErrorMsg("Session expirée, reconnecte-toi.");
+      setErrorMsg(t.errSessionExpired);
       return;
     }
 
@@ -115,7 +152,7 @@ export default function HomePage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setErrorMsg(data.error || "Impossible de charger ce débat.");
+        setErrorMsg(data.error || "Erreur de chargement.");
         return;
       }
 
@@ -127,7 +164,6 @@ export default function HomePage() {
       setFollowUp(orchMsgs[1]?.content ?? null);
       setSummary(item.consensus_summary ?? null);
 
-      // Reconstruit les cartes participants depuis les messages stockés
       const map = new Map<number, ParticipantCard>();
       for (const m of msgs) {
         if (m.speaker_role.startsWith("participant_")) {
@@ -149,14 +185,14 @@ export default function HomePage() {
       }
       setParticipants(Array.from(map.values()).sort((a, b) => a.index - b.index));
     } catch {
-      setErrorMsg("Erreur réseau lors du chargement du débat.");
+      setErrorMsg("Erreur réseau.");
     }
   }
 
   function saveKeys() {
     localStorage.setItem("debat_gemini_key", geminiKey.trim());
     localStorage.setItem("debat_openrouter_key", openrouterKey.trim());
-    setAuthMessage("Clés API enregistrées dans ton navigateur.");
+    setAuthMessage(t.keysSavedMsg);
   }
 
   async function signInWithGoogle() {
@@ -178,9 +214,7 @@ export default function HomePage() {
   async function signUpWithEmail() {
     setAuthMessage(null);
     const { error } = await supabase.auth.signUp({ email, password });
-    setAuthMessage(
-      error ? error.message : "Compte créé. Vérifie ta boîte mail si nécessaire."
-    );
+    setAuthMessage(error ? error.message : t.signupDoneMsg);
   }
 
   async function signOut() {
@@ -209,6 +243,10 @@ export default function HomePage() {
         geminiKey: geminiKey.trim(),
         openrouterKey: openrouterKey.trim(),
         participantCount,
+        modelSelectionMode,
+        selectedModels: selectedModels.slice(0, participantCount),
+        orchestratorTimeoutMs,
+        participantTimeoutMs,
         ...extra,
       }),
     });
@@ -229,20 +267,18 @@ export default function HomePage() {
     setStepIndex(0);
 
     if (!topic.trim()) {
-      setErrorMsg("Saisis un sujet à faire débattre.");
+      setErrorMsg(t.errMissingTopic);
       return;
     }
     if (!geminiKey.trim() || !openrouterKey.trim()) {
-      setErrorMsg(
-        "Renseigne et enregistre tes clés Gemini et OpenRouter d'abord (consulte le guide si besoin)."
-      );
+      setErrorMsg(t.errMissingKeys);
       return;
     }
 
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token;
     if (!accessToken) {
-      setErrorMsg("Session expirée, reconnecte-toi.");
+      setErrorMsg(t.errSessionExpired);
       return;
     }
 
@@ -251,7 +287,8 @@ export default function HomePage() {
       (_, idx) => ({
         index: idx,
         label: `Participant ${String.fromCharCode(65 + idx)}`,
-        modelUsed: "en attente...",
+        modelUsed:
+          modelSelectionMode === "manual" ? selectedModels[idx] : "auto...",
         turn1: null,
         turn2: null,
         loading: true,
@@ -261,9 +298,8 @@ export default function HomePage() {
 
     setRunning(true);
     try {
-      // Étape 1 : Cadrage
       setStepIndex(1);
-      setProgressLabel("1/5 — Création du débat et cadrage par Gemini...");
+      setProgressLabel(t.step1);
       const { debateId } = await callStep(accessToken, "create", {});
       setActiveDebateId(debateId);
 
@@ -272,11 +308,8 @@ export default function HomePage() {
       setFraming(framingText);
       loadHistory();
 
-      // Étape 2 : Tour 1 en parallèle (affichage dès arrivée de chaque réponse)
       setStepIndex(2);
-      setProgressLabel(
-        `2/5 — Tour 1 en parallèle (${participantCount} participants)...`
-      );
+      setProgressLabel(t.step2(participantCount));
       setParticipants((prev) => prev.map((c) => ({ ...c, loading: true })));
 
       const turn1Results = await Promise.all(
@@ -302,9 +335,8 @@ export default function HomePage() {
         })
       );
 
-      // Étape 3 : Relance critique de Gemini
       setStepIndex(3);
-      setProgressLabel("3/5 — Gemini analyse les perspectives et prépare la relance...");
+      setProgressLabel(t.step3);
       const followRes = await callStep(accessToken, "followup", {
         debateId,
         payload: { framing: framingText, replies1: turn1Results },
@@ -312,11 +344,8 @@ export default function HomePage() {
       const followUpText: string = followRes.followUp;
       setFollowUp(followUpText);
 
-      // Étape 4 : Tour 2 en parallèle (affichage dès arrivée de chaque réponse)
       setStepIndex(4);
-      setProgressLabel(
-        `4/5 — Tour 2 en parallèle (${participantCount} participants)...`
-      );
+      setProgressLabel(t.step4(participantCount));
       setParticipants((prev) => prev.map((c) => ({ ...c, loading: true })));
 
       const turn2Results = await Promise.all(
@@ -346,9 +375,8 @@ export default function HomePage() {
         })
       );
 
-      // Étape 5 : Synthèse finale
       setStepIndex(5);
-      setProgressLabel("5/5 — Rédaction de la synthèse et de l'état du consensus...");
+      setProgressLabel(t.step5);
       const sumRes = await callStep(accessToken, "summary", {
         debateId,
         payload: {
@@ -359,7 +387,7 @@ export default function HomePage() {
         },
       });
       setSummary(sumRes.summary);
-      setProgressLabel("Débat terminé et archivé.");
+      setProgressLabel(t.doneMsg);
       loadHistory();
     } catch (err: unknown) {
       setParticipants((prev) => prev.map((c) => ({ ...c, loading: false })));
@@ -369,10 +397,29 @@ export default function HomePage() {
     }
   }
 
+  const langSwitcher = (
+    <div className="flex items-center gap-2">
+      <label htmlFor="uiLangSelect" className="text-xs text-slate-400">
+        {t.uiLangLabel}
+      </label>
+      <select
+        id="uiLangSelect"
+        value={uiLang}
+        onChange={(e) => handleLangChange(e.target.value as UiLang)}
+        className="rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
+      >
+        <option value="fr">Français</option>
+        <option value="en">English</option>
+        <option value="de">Deutsch</option>
+        <option value="es">Español</option>
+      </select>
+    </div>
+  );
+
   if (loadingAuth) {
     return (
       <main className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
-        <p className="text-slate-400">Chargement de la session...</p>
+        <p className="text-slate-400">...</p>
       </main>
     );
   }
@@ -381,25 +428,28 @@ export default function HomePage() {
     return (
       <main className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
         <div className="w-full max-w-md rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-6">
-          <div>
-            <h1 className="text-2xl font-semibold">Arène de Débat Multi-IA</h1>
-            <p className="text-sm text-slate-400 mt-1">
-              Connecte-toi pour lancer et archiver des confrontations argumentées entre modèles.
-            </p>
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h1 className="text-2xl font-semibold">AI Arena</h1>
+              <p className="text-sm text-slate-400 mt-1">{t.loginSubtitle}</p>
+            </div>
+            {langSwitcher}
           </div>
+
           <button
             onClick={signInWithGoogle}
             className="w-full rounded-lg bg-white text-slate-950 font-medium py-2.5 px-4 hover:bg-slate-200 transition cursor-pointer"
           >
-            Continuer avec Google
+            {t.googleBtn}
           </button>
+
           <div className="border-t border-slate-800 pt-4">
-            <p className="text-xs text-slate-400 mb-3">Ou avec un compte e-mail gratuit :</p>
+            <p className="text-xs text-slate-400 mb-3">{t.emailSectionTitle}</p>
             <form onSubmit={signInWithEmail} className="space-y-3">
               <input
                 type="email"
                 required
-                placeholder="adresse@exemple.com"
+                placeholder={t.emailPlaceholder}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm"
@@ -407,7 +457,7 @@ export default function HomePage() {
               <input
                 type="password"
                 required
-                placeholder="Mot de passe"
+                placeholder={t.passwordPlaceholder}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm"
@@ -417,26 +467,19 @@ export default function HomePage() {
                   type="submit"
                   className="flex-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 py-2 text-sm font-medium cursor-pointer"
                 >
-                  Connexion
+                  {t.loginBtn}
                 </button>
                 <button
                   type="button"
                   onClick={signUpWithEmail}
                   className="flex-1 rounded-lg bg-slate-800 hover:bg-slate-700 py-2 text-sm font-medium cursor-pointer"
                 >
-                  Créer un compte
+                  {t.signupBtn}
                 </button>
               </div>
             </form>
           </div>
-          <div className="pt-2 border-t border-slate-800 text-center">
-            <Link
-              href="/guide-cles"
-              className="text-xs text-indigo-400 hover:text-indigo-300 underline"
-            >
-              Comment créer gratuitement ses clés API Gemini et OpenRouter ?
-            </Link>
-          </div>
+
           {authMessage && (
             <p className="text-xs text-amber-300 bg-amber-950/40 border border-amber-800/50 rounded-lg p-3">
               {authMessage}
@@ -452,41 +495,38 @@ export default function HomePage() {
       <div className="max-w-6xl mx-auto space-y-8">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-5">
           <div>
-            <h1 className="text-2xl font-semibold">Arène de Débat Multi-IA</h1>
-            <p className="text-sm text-slate-400">Connecté en tant que {user.email}</p>
+            <h1 className="text-2xl font-semibold">AI Arena</h1>
+            <p className="text-sm text-slate-400">
+              {t.connectedAs} {user.email}
+            </p>
           </div>
-          <div className="flex items-center gap-3">
-            <Link
-              href="/guide-cles"
-              className="rounded-lg border border-indigo-700/60 bg-indigo-950/40 px-3.5 py-1.5 text-sm text-indigo-300 hover:bg-indigo-900/50 transition"
-            >
-              Guide clés API gratuites
-            </Link>
+          <div className="flex flex-wrap items-center gap-3">
+            {langSwitcher}
             <button
               onClick={signOut}
               className="rounded-lg border border-slate-700 px-3.5 py-1.5 text-sm text-slate-300 hover:bg-slate-900 cursor-pointer"
             >
-              Déconnexion
+              {t.logout}
             </button>
           </div>
         </header>
 
         <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Colonne gauche : Clés API + Débats cliquables */}
+          {/* Colonne gauche */}
           <div className="space-y-6">
             <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="font-medium text-base">Mes clés API gratuites</h2>
+                <h2 className="font-medium text-base">{t.apiKeysTitle}</h2>
                 <Link
                   href="/guide-cles"
                   className="text-xs text-indigo-400 hover:text-indigo-300 underline"
                 >
-                  Aide pas à pas
+                  {t.guideShortLink}
                 </Link>
               </div>
               <div>
                 <label className="block text-xs text-slate-400 mb-1">
-                  Clé Google AI Studio (Gemini)
+                  {t.geminiKeyLabel}
                 </label>
                 <input
                   type="password"
@@ -497,7 +537,9 @@ export default function HomePage() {
                 />
               </div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Clé OpenRouter</label>
+                <label className="block text-xs text-slate-400 mb-1">
+                  {t.openrouterKeyLabel}
+                </label>
                 <input
                   type="password"
                   value={openrouterKey}
@@ -511,15 +553,15 @@ export default function HomePage() {
                 onClick={saveKeys}
                 className="w-full rounded-lg bg-slate-800 hover:bg-slate-700 py-2 text-sm font-medium cursor-pointer"
               >
-                Enregistrer les clés
+                {t.saveKeysBtn}
               </button>
               {authMessage && <p className="text-xs text-emerald-400">{authMessage}</p>}
             </div>
 
             <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-3">
-              <h2 className="font-medium text-base">Débats enregistrés</h2>
+              <h2 className="font-medium text-base">{t.historyTitle}</h2>
               {history.length === 0 ? (
-                <p className="text-xs text-slate-400">Aucun débat enregistré pour le moment.</p>
+                <p className="text-xs text-slate-400">{t.noHistory}</p>
               ) : (
                 <ul className="space-y-2">
                   {history.map((item) => {
@@ -539,7 +581,7 @@ export default function HomePage() {
                             {item.topic}
                           </p>
                           <p className="text-slate-400">
-                            Statut : {item.status} · Cliquer pour charger
+                            {t.statusLabel} : {item.status} · {t.clickToLoad}
                           </p>
                         </button>
                       </li>
@@ -550,17 +592,17 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* Colonne droite : Paramètres de débat et résultats parallèles */}
+          {/* Colonne droite */}
           <div className="lg:col-span-2 space-y-6">
             <form
               onSubmit={startDebate}
               className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-medium text-base">Nouvelle idée ou problématique</h2>
+                <h2 className="font-medium text-base">{t.newTopicTitle}</h2>
                 <div className="flex items-center gap-2">
                   <label htmlFor="participantCount" className="text-xs text-slate-400">
-                    Participants :
+                    {t.participantsLabel}
                   </label>
                   <select
                     id="participantCount"
@@ -571,7 +613,7 @@ export default function HomePage() {
                   >
                     {[2, 3, 4, 5].map((n) => (
                       <option key={n} value={n}>
-                        {n} modèles (parallèle)
+                        {t.participantsOption(n)}
                       </option>
                     ))}
                   </select>
@@ -582,15 +624,110 @@ export default function HomePage() {
                 rows={3}
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
-                placeholder="Ex. : Le libre arbitre est-il compatible avec le déterminisme biologique ?"
+                placeholder={t.topicPlaceholder}
                 className="w-full rounded-lg bg-slate-950 border border-slate-800 p-3 text-sm"
               />
+
+              {/* Timeouts toujours visibles */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label
+                    htmlFor="orchTimeout"
+                    className="block text-xs text-slate-400 mb-1"
+                  >
+                    {t.orchestratorTimeoutLabel}
+                  </label>
+                  <select
+                    id="orchTimeout"
+                    value={orchestratorTimeoutMs}
+                    onChange={(e) => setOrchestratorTimeoutMs(Number(e.target.value))}
+                    disabled={running}
+                    className="w-full rounded-lg bg-slate-950 border border-slate-800 px-2.5 py-1.5 text-xs text-slate-100"
+                  >
+                    <option value={15000}>15s</option>
+                    <option value={25000}>25s</option>
+                    <option value={45000}>45s</option>
+                    <option value={60000}>60s</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="partTimeout"
+                    className="block text-xs text-slate-400 mb-1"
+                  >
+                    {t.participantTimeoutLabel}
+                  </label>
+                  <select
+                    id="partTimeout"
+                    value={participantTimeoutMs}
+                    onChange={(e) => setParticipantTimeoutMs(Number(e.target.value))}
+                    disabled={running}
+                    className="w-full rounded-lg bg-slate-950 border border-slate-800 px-2.5 py-1.5 text-xs text-slate-100"
+                  >
+                    <option value={15000}>15s</option>
+                    <option value={25000}>25s</option>
+                    <option value={45000}>45s</option>
+                    <option value={60000}>60s</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Mode de sélection des modèles */}
+              <div className="space-y-2.5 border-t border-slate-800/80 pt-3">
+                <label
+                  htmlFor="modelMode"
+                  className="block text-xs text-slate-400"
+                >
+                  {t.modelModeLabel}
+                </label>
+                <select
+                  id="modelMode"
+                  value={modelSelectionMode}
+                  onChange={(e) =>
+                    setModelSelectionMode(e.target.value as "auto" | "manual")
+                  }
+                  disabled={running}
+                  className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-slate-100"
+                >
+                  <option value="auto">{t.modelModeAuto}</option>
+                  <option value="manual">{t.modelModeManual}</option>
+                </select>
+
+                {modelSelectionMode === "manual" && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                    {Array.from({ length: participantCount }, (_, idx) => {
+                      const label = `LLM #${idx + 1}`;
+                      return (
+                        <div key={idx}>
+                          <label className="block text-[11px] text-slate-400 mb-1">
+                            {t.participantModelLabel(label)}
+                          </label>
+                          <select
+                            value={selectedModels[idx] || FREE_MODELS[0]}
+                            onChange={(e) => updateParticipantModel(idx, e.target.value)}
+                            disabled={running}
+                            className="w-full rounded-lg bg-slate-950 border border-slate-800 px-2.5 py-1.5 text-xs text-slate-100"
+                          >
+                            {FREE_MODELS.map((m) => (
+                              <option key={m} value={m}>
+                                {m}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               <button
                 type="submit"
                 disabled={running}
                 className="rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-5 py-2.5 text-sm font-medium cursor-pointer"
               >
-                {running ? "Orchestration en cours..." : "Lancer le débat"}
+                {running ? t.runningBtn : t.launchBtn}
               </button>
 
               {(running || progressLabel) && (
@@ -618,7 +755,7 @@ export default function HomePage() {
             {framing && (
               <div className="rounded-xl border border-indigo-900/60 bg-slate-900 p-5 space-y-2">
                 <h3 className="text-xs uppercase tracking-wider text-indigo-400 font-semibold">
-                  1. Problématique posée par Gemini
+                  {t.framingTitle}
                 </h3>
                 <p className="text-sm whitespace-pre-line">{framing}</p>
               </div>
@@ -628,7 +765,9 @@ export default function HomePage() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {participants.map((card) => {
                   const llmTitle =
-                    card.modelUsed && card.modelUsed !== "auto..." && card.modelUsed !== "en attente..."
+                    card.modelUsed &&
+                    card.modelUsed !== "auto..." &&
+                    card.modelUsed !== "en attente..."
                       ? card.modelUsed
                       : modelSelectionMode === "manual"
                         ? selectedModels[card.index] || `LLM #${card.index + 1}`
@@ -672,10 +811,11 @@ export default function HomePage() {
                 })}
               </div>
             )}
+
             {followUp && (
               <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-2">
                 <h3 className="text-xs uppercase tracking-wider text-amber-300 font-semibold">
-                  Relance critique du Chef d&apos;orchestre
+                  {t.followUpTitle}
                 </h3>
                 <p className="text-sm whitespace-pre-line">{followUp}</p>
               </div>
@@ -684,7 +824,7 @@ export default function HomePage() {
             {summary && (
               <div className="rounded-xl border border-emerald-900/60 bg-slate-900 p-5 space-y-2">
                 <h3 className="text-xs uppercase tracking-wider text-emerald-400 font-semibold">
-                  Rapport de synthèse et état du consensus
+                  {t.summaryTitle}
                 </h3>
                 <p className="text-sm whitespace-pre-line">{summary}</p>
               </div>
