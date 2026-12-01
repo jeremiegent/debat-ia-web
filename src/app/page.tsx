@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import type { User } from "@supabase/supabase-js";
 
@@ -12,9 +13,21 @@ interface DebateRecord {
   created_at: string;
 }
 
-interface ParticipantReply {
+interface ParticipantCard {
+  index: number;
+  label: string;
   modelUsed: string;
-  text: string;
+  turn1: string | null;
+  turn2: string | null;
+  loading: boolean;
+}
+
+interface StoredMessage {
+  id: string;
+  round_number: number;
+  speaker_role: string;
+  model_used: string;
+  content: string;
 }
 
 export default function HomePage() {
@@ -30,18 +43,17 @@ export default function HomePage() {
   const [geminiKey, setGeminiKey] = useState("");
   const [openrouterKey, setOpenrouterKey] = useState("");
 
+  const [participantCount, setParticipantCount] = useState<number>(3);
   const [topic, setTopic] = useState("");
   const [running, setRunning] = useState(false);
   const [progressLabel, setProgressLabel] = useState<string | null>(null);
   const [stepIndex, setStepIndex] = useState<number>(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const [activeDebateId, setActiveDebateId] = useState<string | null>(null);
   const [framing, setFraming] = useState<string | null>(null);
-  const [repA1, setRepA1] = useState<ParticipantReply | null>(null);
-  const [repB1, setRepB1] = useState<ParticipantReply | null>(null);
+  const [participants, setParticipants] = useState<ParticipantCard[]>([]);
   const [followUp, setFollowUp] = useState<string | null>(null);
-  const [repA2, setRepA2] = useState<ParticipantReply | null>(null);
-  const [repB2, setRepB2] = useState<ParticipantReply | null>(null);
   const [summary, setSummary] = useState<string | null>(null);
 
   const [history, setHistory] = useState<DebateRecord[]>([]);
@@ -71,8 +83,74 @@ export default function HomePage() {
       .from("debates")
       .select("id, topic, status, consensus_summary, created_at")
       .order("created_at", { ascending: false })
-      .limit(10);
+      .limit(15);
     if (data) setHistory(data);
+  }
+
+  async function openSavedDebate(item: DebateRecord) {
+    setErrorMsg(null);
+    setProgressLabel(null);
+    setStepIndex(0);
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData.session?.access_token;
+    if (!accessToken) {
+      setErrorMsg("Session expirée, reconnecte-toi.");
+      return;
+    }
+
+    try {
+      const res = await fetch("/api/debate", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          step: "load",
+          debateId: item.id,
+          geminiKey: geminiKey.trim() || "placeholder",
+          openrouterKey: openrouterKey.trim() || "placeholder",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || "Impossible de charger ce débat.");
+        return;
+      }
+
+      const msgs: StoredMessage[] = data.messages || [];
+      const orchMsgs = msgs.filter((m) => m.speaker_role === "orchestrator");
+      setActiveDebateId(item.id);
+      setTopic(item.topic);
+      setFraming(orchMsgs[0]?.content ?? null);
+      setFollowUp(orchMsgs[1]?.content ?? null);
+      setSummary(item.consensus_summary ?? null);
+
+      // Reconstruit les cartes participants depuis les messages stockés
+      const map = new Map<number, ParticipantCard>();
+      for (const m of msgs) {
+        if (m.speaker_role.startsWith("participant_")) {
+          const num = parseInt(m.speaker_role.replace("participant_", ""), 10);
+          const idx = Number.isNaN(num) ? 0 : num - 1;
+          const existing = map.get(idx) ?? {
+            index: idx,
+            label: `Participant ${String.fromCharCode(65 + idx)}`,
+            modelUsed: m.model_used,
+            turn1: null,
+            turn2: null,
+            loading: false,
+          };
+          existing.modelUsed = m.model_used;
+          if (m.round_number === 1) existing.turn1 = m.content;
+          if (m.round_number === 2) existing.turn2 = m.content;
+          map.set(idx, existing);
+        }
+      }
+      setParticipants(Array.from(map.values()).sort((a, b) => a.index - b.index));
+    } catch {
+      setErrorMsg("Erreur réseau lors du chargement du débat.");
+    }
   }
 
   function saveKeys() {
@@ -108,7 +186,10 @@ export default function HomePage() {
   async function signOut() {
     await supabase.auth.signOut();
     setFraming(null);
+    setParticipants([]);
+    setFollowUp(null);
     setSummary(null);
+    setActiveDebateId(null);
   }
 
   async function callStep(
@@ -127,6 +208,7 @@ export default function HomePage() {
         topic: topic.trim(),
         geminiKey: geminiKey.trim(),
         openrouterKey: openrouterKey.trim(),
+        participantCount,
         ...extra,
       }),
     });
@@ -141,12 +223,9 @@ export default function HomePage() {
     e.preventDefault();
     setErrorMsg(null);
     setFraming(null);
-    setRepA1(null);
-    setRepB1(null);
     setFollowUp(null);
-    setRepA2(null);
-    setRepB2(null);
     setSummary(null);
+    setActiveDebateId(null);
     setStepIndex(0);
 
     if (!topic.trim()) {
@@ -154,7 +233,9 @@ export default function HomePage() {
       return;
     }
     if (!geminiKey.trim() || !openrouterKey.trim()) {
-      setErrorMsg("Renseigne et enregistre tes clés Gemini et OpenRouter d'abord.");
+      setErrorMsg(
+        "Renseigne et enregistre tes clés Gemini et OpenRouter d'abord (consulte le guide si besoin)."
+      );
       return;
     }
 
@@ -165,67 +246,123 @@ export default function HomePage() {
       return;
     }
 
+    const initialCards: ParticipantCard[] = Array.from(
+      { length: participantCount },
+      (_, idx) => ({
+        index: idx,
+        label: `Participant ${String.fromCharCode(65 + idx)}`,
+        modelUsed: "en attente...",
+        turn1: null,
+        turn2: null,
+        loading: true,
+      })
+    );
+    setParticipants(initialCards);
+
     setRunning(true);
     try {
+      // Étape 1 : Cadrage
       setStepIndex(1);
       setProgressLabel("1/5 — Création du débat et cadrage par Gemini...");
       const { debateId } = await callStep(accessToken, "create", {});
+      setActiveDebateId(debateId);
+
       const framingRes = await callStep(accessToken, "framing", { debateId });
-      setFraming(framingRes.framing);
+      const framingText: string = framingRes.framing;
+      setFraming(framingText);
       loadHistory();
 
+      // Étape 2 : Tour 1 en parallèle (affichage dès arrivée de chaque réponse)
       setStepIndex(2);
-      setProgressLabel("2/5 — Tour 1 : les participants défendent Thèse et Antithèse...");
-      const turn1Res = await callStep(accessToken, "turn1", {
-        debateId,
-        payload: { framing: framingRes.framing },
-      });
-      setRepA1(turn1Res.repA1);
-      setRepB1(turn1Res.repB1);
+      setProgressLabel(
+        `2/5 — Tour 1 en parallèle (${participantCount} participants)...`
+      );
+      setParticipants((prev) => prev.map((c) => ({ ...c, loading: true })));
 
+      const turn1Results = await Promise.all(
+        initialCards.map(async (card) => {
+          const res = await callStep(accessToken, "participant_turn1", {
+            debateId,
+            payload: { participantIndex: card.index, framing: framingText },
+          });
+          setParticipants((prev) =>
+            prev.map((c) =>
+              c.index === card.index
+                ? {
+                    ...c,
+                    label: res.label,
+                    modelUsed: res.modelUsed,
+                    turn1: res.text,
+                    loading: false,
+                  }
+                : c
+            )
+          );
+          return { index: card.index, label: res.label, text: res.text as string };
+        })
+      );
+
+      // Étape 3 : Relance critique de Gemini
       setStepIndex(3);
-      setProgressLabel("3/5 — Gemini identifie les failles et prépare la relance...");
+      setProgressLabel("3/5 — Gemini analyse les perspectives et prépare la relance...");
       const followRes = await callStep(accessToken, "followup", {
         debateId,
-        payload: {
-          framing: framingRes.framing,
-          repA1: turn1Res.repA1,
-          repB1: turn1Res.repB1,
-        },
+        payload: { framing: framingText, replies1: turn1Results },
       });
-      setFollowUp(followRes.followUp);
+      const followUpText: string = followRes.followUp;
+      setFollowUp(followUpText);
 
+      // Étape 4 : Tour 2 en parallèle (affichage dès arrivée de chaque réponse)
       setStepIndex(4);
-      setProgressLabel("4/5 — Tour 2 : réponses argumentées à la relance...");
-      const turn2Res = await callStep(accessToken, "turn2", {
-        debateId,
-        payload: {
-          framing: framingRes.framing,
-          repA1: turn1Res.repA1,
-          repB1: turn1Res.repB1,
-          followUp: followRes.followUp,
-        },
-      });
-      setRepA2(turn2Res.repA2);
-      setRepB2(turn2Res.repB2);
+      setProgressLabel(
+        `4/5 — Tour 2 en parallèle (${participantCount} participants)...`
+      );
+      setParticipants((prev) => prev.map((c) => ({ ...c, loading: true })));
 
+      const turn2Results = await Promise.all(
+        turn1Results.map(async (r1) => {
+          const res = await callStep(accessToken, "participant_turn2", {
+            debateId,
+            payload: {
+              participantIndex: r1.index,
+              framing: framingText,
+              reply1Text: r1.text,
+              followUp: followUpText,
+            },
+          });
+          setParticipants((prev) =>
+            prev.map((c) =>
+              c.index === r1.index
+                ? {
+                    ...c,
+                    modelUsed: res.modelUsed,
+                    turn2: res.text,
+                    loading: false,
+                  }
+                : c
+            )
+          );
+          return { label: r1.label, text: res.text as string };
+        })
+      );
+
+      // Étape 5 : Synthèse finale
       setStepIndex(5);
       setProgressLabel("5/5 — Rédaction de la synthèse et de l'état du consensus...");
       const sumRes = await callStep(accessToken, "summary", {
         debateId,
         payload: {
-          framing: framingRes.framing,
-          repA1: turn1Res.repA1,
-          repB1: turn1Res.repB1,
-          followUp: followRes.followUp,
-          repA2: turn2Res.repA2,
-          repB2: turn2Res.repB2,
+          framing: framingText,
+          replies1: turn1Results,
+          followUp: followUpText,
+          replies2: turn2Results,
         },
       });
       setSummary(sumRes.summary);
       setProgressLabel("Débat terminé et archivé.");
       loadHistory();
     } catch (err: unknown) {
+      setParticipants((prev) => prev.map((c) => ({ ...c, loading: false })));
       setErrorMsg(err instanceof Error ? err.message : "Erreur pendant l'orchestration.");
     } finally {
       setRunning(false);
@@ -292,6 +429,14 @@ export default function HomePage() {
               </div>
             </form>
           </div>
+          <div className="pt-2 border-t border-slate-800 text-center">
+            <Link
+              href="/guide-cles"
+              className="text-xs text-indigo-400 hover:text-indigo-300 underline"
+            >
+              Comment créer gratuitement ses clés API Gemini et OpenRouter ?
+            </Link>
+          </div>
           {authMessage && (
             <p className="text-xs text-amber-300 bg-amber-950/40 border border-amber-800/50 rounded-lg p-3">
               {authMessage}
@@ -304,26 +449,45 @@ export default function HomePage() {
 
   return (
     <main className="min-h-screen bg-slate-950 text-slate-100 p-6 md:p-10">
-      <div className="max-w-5xl mx-auto space-y-8">
+      <div className="max-w-6xl mx-auto space-y-8">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-5">
           <div>
             <h1 className="text-2xl font-semibold">Arène de Débat Multi-IA</h1>
             <p className="text-sm text-slate-400">Connecté en tant que {user.email}</p>
           </div>
-          <button
-            onClick={signOut}
-            className="rounded-lg border border-slate-700 px-3.5 py-1.5 text-sm text-slate-300 hover:bg-slate-900 cursor-pointer"
-          >
-            Déconnexion
-          </button>
+          <div className="flex items-center gap-3">
+            <Link
+              href="/guide-cles"
+              className="rounded-lg border border-indigo-700/60 bg-indigo-950/40 px-3.5 py-1.5 text-sm text-indigo-300 hover:bg-indigo-900/50 transition"
+            >
+              Guide clés API gratuites
+            </Link>
+            <button
+              onClick={signOut}
+              className="rounded-lg border border-slate-700 px-3.5 py-1.5 text-sm text-slate-300 hover:bg-slate-900 cursor-pointer"
+            >
+              Déconnexion
+            </button>
+          </div>
         </header>
 
         <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Colonne gauche : Clés API + Débats cliquables */}
           <div className="space-y-6">
             <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-3">
-              <h2 className="font-medium text-base">Mes clés API gratuites</h2>
+              <div className="flex items-center justify-between">
+                <h2 className="font-medium text-base">Mes clés API gratuites</h2>
+                <Link
+                  href="/guide-cles"
+                  className="text-xs text-indigo-400 hover:text-indigo-300 underline"
+                >
+                  Aide pas à pas
+                </Link>
+              </div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Clé Google AI Studio (Gemini)</label>
+                <label className="block text-xs text-slate-400 mb-1">
+                  Clé Google AI Studio (Gemini)
+                </label>
                 <input
                   type="password"
                   value={geminiKey}
@@ -357,27 +521,63 @@ export default function HomePage() {
               {history.length === 0 ? (
                 <p className="text-xs text-slate-400">Aucun débat enregistré pour le moment.</p>
               ) : (
-                <ul className="space-y-2.5">
-                  {history.map((item) => (
-                    <li
-                      key={item.id}
-                      className="rounded-lg bg-slate-950 border border-slate-800 p-3 text-xs space-y-1"
-                    >
-                      <p className="font-medium text-slate-200 line-clamp-2">{item.topic}</p>
-                      <p className="text-slate-400">Statut : {item.status}</p>
-                    </li>
-                  ))}
+                <ul className="space-y-2">
+                  {history.map((item) => {
+                    const isSelected = activeDebateId === item.id;
+                    return (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          onClick={() => openSavedDebate(item)}
+                          className={`w-full text-left rounded-lg border p-3 text-xs space-y-1 transition cursor-pointer ${
+                            isSelected
+                              ? "bg-indigo-950/40 border-indigo-600/70"
+                              : "bg-slate-950 border-slate-800 hover:border-slate-700 hover:bg-slate-900/70"
+                          }`}
+                        >
+                          <p className="font-medium text-slate-200 line-clamp-2">
+                            {item.topic}
+                          </p>
+                          <p className="text-slate-400">
+                            Statut : {item.status} · Cliquer pour charger
+                          </p>
+                        </button>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </div>
           </div>
 
+          {/* Colonne droite : Paramètres de débat et résultats parallèles */}
           <div className="lg:col-span-2 space-y-6">
             <form
               onSubmit={startDebate}
               className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-4"
             >
-              <h2 className="font-medium text-base">Nouvelle idée ou problématique</h2>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="font-medium text-base">Nouvelle idée ou problématique</h2>
+                <div className="flex items-center gap-2">
+                  <label htmlFor="participantCount" className="text-xs text-slate-400">
+                    Participants :
+                  </label>
+                  <select
+                    id="participantCount"
+                    value={participantCount}
+                    onChange={(e) => setParticipantCount(Number(e.target.value))}
+                    disabled={running}
+                    className="rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1 text-xs text-slate-100"
+                  >
+                    {[2, 3, 4, 5].map((n) => (
+                      <option key={n} value={n}>
+                        {n} modèles (parallèle)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
               <textarea
                 rows={3}
                 value={topic}
@@ -424,37 +624,45 @@ export default function HomePage() {
               </div>
             )}
 
-            {(repA1 || repB1) && (
+            {participants.length > 0 && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {repA1 && (
-                  <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-2">
-                    <h3 className="text-xs font-semibold text-emerald-400">
-                      Participant A (Thèse) — {repA1.modelUsed}
-                    </h3>
-                    <p className="text-sm whitespace-pre-line">{repA1.text}</p>
-                    {repA2 && (
-                      <div className="border-t border-slate-800 pt-2 mt-2">
-                        <p className="text-xs text-slate-400 mb-1">Tour 2 ({repA2.modelUsed}) :</p>
-                        <p className="text-sm whitespace-pre-line">{repA2.text}</p>
-                      </div>
-                    )}
-                  </div>
-                )}
+                {participants.map((card) => (
+                  <div
+                    key={card.index}
+                    className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                      <h3 className="text-xs font-semibold text-emerald-400">
+                        {card.label}
+                      </h3>
+                      <span className="text-[11px] text-slate-400 truncate">
+                        {card.loading ? "Réflexion en cours..." : card.modelUsed}
+                      </span>
+                    </div>
 
-                {repB1 && (
-                  <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-2">
-                    <h3 className="text-xs font-semibold text-amber-400">
-                      Participant B (Antithèse) — {repB1.modelUsed}
-                    </h3>
-                    <p className="text-sm whitespace-pre-line">{repB1.text}</p>
-                    {repB2 && (
-                      <div className="border-t border-slate-800 pt-2 mt-2">
-                        <p className="text-xs text-slate-400 mb-1">Tour 2 ({repB2.modelUsed}) :</p>
-                        <p className="text-sm whitespace-pre-line">{repB2.text}</p>
+                    {card.turn1 ? (
+                      <div className="space-y-1">
+                        <p className="text-[11px] uppercase tracking-wider text-slate-400">
+                          Tour 1
+                        </p>
+                        <p className="text-sm whitespace-pre-line">{card.turn1}</p>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-500 italic">
+                        En attente de la contribution du Tour 1...
+                      </p>
+                    )}
+
+                    {card.turn2 && (
+                      <div className="border-t border-slate-800 pt-2.5 space-y-1">
+                        <p className="text-[11px] uppercase tracking-wider text-amber-300/90">
+                          Tour 2 (Réponse à la relance)
+                        </p>
+                        <p className="text-sm whitespace-pre-line">{card.turn2}</p>
                       </div>
                     )}
                   </div>
-                )}
+                ))}
               </div>
             )}
 

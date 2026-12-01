@@ -3,6 +3,39 @@ import { createClient } from "@supabase/supabase-js";
 import { GoogleGenAI } from "@google/genai";
 import OpenAI from "openai";
 
+const PARTICIPANT_POOL = [
+  {
+    id: "meta-llama/llama-3.3-70b-instruct:free",
+    label: "Participant A",
+    angle:
+      "Adopte une approche fondée sur les preuves empiriques, la méthode scientifique et les mécanismes observables.",
+  },
+  {
+    id: "qwen/qwen-2.5-72b-instruct:free",
+    label: "Participant B",
+    angle:
+      "Adopte une approche philosophique, conceptuelle et épistémologique rigoureuse.",
+  },
+  {
+    id: "mistralai/mistral-small-3.1-24b-instruct:free",
+    label: "Participant C",
+    angle:
+      "Adopte une approche systémique, historique et socioculturelle sur le temps long.",
+  },
+  {
+    id: "google/gemma-3-27b-it:free",
+    label: "Participant D",
+    angle:
+      "Adopte une approche critique et sceptique : interroge les présupposés cachés, les biais et les limites du cadre posé.",
+  },
+  {
+    id: "deepseek/deepseek-r1-0528:free",
+    label: "Participant E",
+    angle:
+      "Adopte une approche prospective, éthique et pragmatique centrée sur les conséquences et cas limites.",
+  },
+];
+
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -46,7 +79,42 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json();
-    const { step, debateId, topic, geminiKey, openrouterKey, payload } = body;
+    const { step, debateId, topic, geminiKey, openrouterKey, participantCount, payload } =
+      body;
+
+    // Chargement d'un débat existant depuis Supabase
+    if (step === "load") {
+      if (!debateId) {
+        return NextResponse.json({ error: "debateId manquant." }, { status: 400 });
+      }
+      const { data: debate, error: debateErr } = await supabase
+        .from("debates")
+        .select("id, topic, status, consensus_summary, created_at")
+        .eq("id", debateId)
+        .single();
+
+      if (debateErr || !debate) {
+        return NextResponse.json(
+          { error: "Débat introuvable ou accès refusé." },
+          { status: 404 }
+        );
+      }
+
+      const { data: messages, error: msgErr } = await supabase
+        .from("debate_messages")
+        .select("id, round_number, speaker_role, model_used, content, created_at")
+        .eq("debate_id", debateId)
+        .order("created_at", { ascending: true });
+
+      if (msgErr) {
+        return NextResponse.json(
+          { error: "Impossible de charger les messages du débat." },
+          { status: 500 }
+        );
+      }
+
+      return NextResponse.json({ debate, messages: messages ?? [] });
+    }
 
     if (!geminiKey || !openrouterKey) {
       return NextResponse.json(
@@ -54,6 +122,9 @@ export async function POST(req: Request) {
         { status: 400 }
       );
     }
+
+    const count = Math.min(5, Math.max(2, Number(participantCount) || 2));
+    const activeParticipants = PARTICIPANT_POOL.slice(0, count);
 
     const ai = new GoogleGenAI({ apiKey: geminiKey });
     const openrouter = new OpenAI({
@@ -72,7 +143,7 @@ export async function POST(req: Request) {
           );
           if (res.text) return res.text;
         } catch {
-          // Essaie le modèle suivant
+          // Modèle suivant
         }
       }
       const fallback = await withTimeout(
@@ -141,7 +212,7 @@ export async function POST(req: Request) {
       const framing = await askGemini(
         `Tu es un chef d'orchestre philosophique et scientifique rigoureux.
 Sujet soumis : "${topic}"
-Formule une problématique binaire et tranchée (4 lignes maximum) opposant deux visions irréconciliables.`
+Formule une problématique claire et structurée (4 lignes maximum) qui ouvre un débat multi-perspectives (${count} participants) sans imposer un simple duel binaire.`
       );
       await supabase.from("debate_messages").insert({
         debate_id: debateId,
@@ -153,45 +224,45 @@ Formule une problématique binaire et tranchée (4 lignes maximum) opposant deux
       return NextResponse.json({ framing });
     }
 
-    if (step === "turn1") {
-      const { framing } = payload;
-      const repA1 = await askParticipant(
-        "meta-llama/llama-3.3-70b-instruct:free",
-        "Défends la THÈSE (le 'OUI' radical) avec rigueur. Sois concis (150 mots max), sans formules de politesse.",
-        framing
-      );
-      const repB1 = await askParticipant(
-        "qwen/qwen-2.5-72b-instruct:free",
-        "Défends l'ANTITHÈSE (le 'NON' radical) avec rigueur. Sois concis (150 mots max), sans formules de politesse.",
-        framing
-      );
-      await supabase.from("debate_messages").insert([
-        {
-          debate_id: debateId,
-          round_number: 1,
-          speaker_role: "participant_a",
-          model_used: repA1.modelUsed,
-          content: repA1.text,
-        },
-        {
-          debate_id: debateId,
-          round_number: 1,
-          speaker_role: "participant_b",
-          model_used: repB1.modelUsed,
-          content: repB1.text,
-        },
-      ]);
-      return NextResponse.json({ repA1, repB1 });
+    // Requête ciblée pour un participant unique (appelée en parallèle par le client)
+    if (step === "participant_turn1") {
+      const { participantIndex, framing } = payload;
+      const p = activeParticipants[participantIndex] ?? activeParticipants[0];
+      const sys = `Tu es ${p.label} dans un débat multi-IA. ${p.angle} Sois précis et concis (140 mots max), sans formule d'introduction.`;
+      const reply = await askParticipant(p.id, sys, framing);
+
+      await supabase.from("debate_messages").insert({
+        debate_id: debateId,
+        round_number: 1,
+        speaker_role: `participant_${participantIndex + 1}`,
+        model_used: reply.modelUsed,
+        content: reply.text,
+      });
+
+      return NextResponse.json({
+        index: participantIndex,
+        label: p.label,
+        angle: p.angle,
+        modelUsed: reply.modelUsed,
+        text: reply.text,
+      });
     }
 
     if (step === "followup") {
-      const { framing, repA1, repB1 } = payload;
+      const { framing, replies1 } = payload;
+      const formatted = (replies1 as Array<{ label: string; text: string }>)
+        .map((r) => `- ${r.label} : ${r.text}`)
+        .join("\n");
+
       const followUp = await askGemini(
         `Problématique : ${framing}
-Position A (Thèse) : ${repA1.text}
-Position B (Antithèse) : ${repB1.text}
-Identifie la faille majeure de chaque position et pose une question de relance incisive (4 lignes max).`
+
+Contributions du Tour 1 :
+${formatted}
+
+Analyse les convergences, divergences et angles morts de cet éventail d'arguments, puis pose une question de relance incisive (4 lignes max) invitant chaque participant à répondre aux tensions soulevées.`
       );
+
       await supabase.from("debate_messages").insert({
         debate_id: debateId,
         round_number: 2,
@@ -199,59 +270,66 @@ Identifie la faille majeure de chaque position et pose une question de relance i
         model_used: "gemini-3.8-flash",
         content: followUp,
       });
+
       return NextResponse.json({ followUp });
     }
 
-    if (step === "turn2") {
-      const { framing, repA1, repB1, followUp } = payload;
-      const repA2 = await askParticipant(
-        "meta-llama/llama-3.3-70b-instruct:free",
-        "Défends la THÈSE face à la relance du modérateur. Sois concis (150 mots max).",
-        `Problématique : ${framing}\nTa réponse 1 : ${repA1.text}\nRelance : ${followUp}`
-      );
-      const repB2 = await askParticipant(
-        "qwen/qwen-2.5-72b-instruct:free",
-        "Défends l'ANTITHÈSE face à la relance du modérateur. Sois concis (150 mots max).",
-        `Problématique : ${framing}\nTa réponse 1 : ${repB1.text}\nRelance : ${followUp}`
-      );
-      await supabase.from("debate_messages").insert([
-        {
-          debate_id: debateId,
-          round_number: 2,
-          speaker_role: "participant_a",
-          model_used: repA2.modelUsed,
-          content: repA2.text,
-        },
-        {
-          debate_id: debateId,
-          round_number: 2,
-          speaker_role: "participant_b",
-          model_used: repB2.modelUsed,
-          content: repB2.text,
-        },
-      ]);
-      return NextResponse.json({ repA2, repB2 });
+    if (step === "participant_turn2") {
+      const { participantIndex, framing, reply1Text, followUp } = payload;
+      const p = activeParticipants[participantIndex] ?? activeParticipants[0];
+      const sys = `Tu es ${p.label}. ${p.angle} Réponds à la relance du modérateur et aux autres points de vue avec rigueur (140 mots max).`;
+      const msg = `Problématique : ${framing}\nTa contribution Tour 1 : ${reply1Text}\nRelance du modérateur : ${followUp}`;
+      const reply = await askParticipant(p.id, sys, msg);
+
+      await supabase.from("debate_messages").insert({
+        debate_id: debateId,
+        round_number: 2,
+        speaker_role: `participant_${participantIndex + 1}`,
+        model_used: reply.modelUsed,
+        content: reply.text,
+      });
+
+      return NextResponse.json({
+        index: participantIndex,
+        label: p.label,
+        modelUsed: reply.modelUsed,
+        text: reply.text,
+      });
     }
 
     if (step === "summary") {
-      const { framing, repA1, repB1, followUp, repA2, repB2 } = payload;
+      const { framing, replies1, followUp, replies2 } = payload;
+      const r1Text = (replies1 as Array<{ label: string; text: string }>)
+        .map((r) => `- ${r.label} : ${r.text}`)
+        .join("\n");
+      const r2Text = (replies2 as Array<{ label: string; text: string }>)
+        .map((r) => `- ${r.label} : ${r.text}`)
+        .join("\n");
+
       const summary = await askGemini(
         `Sujet : ${topic}
 Cadrage : ${framing}
-A (Tour 1) : ${repA1.text}
-B (Tour 1) : ${repB1.text}
-Relance : ${followUp}
-A (Tour 2) : ${repA2.text}
-B (Tour 2) : ${repB2.text}
-Rédige un rapport clair en 3 parties :
-1. Synthèse de la Thèse (Participant A)
-2. Synthèse de l'Antithèse (Participant B)
-3. État du consensus et points de blocage persistants.`
+
+Tour 1 :
+${r1Text}
+
+Relance :
+${followUp}
+
+Tour 2 :
+${r2Text}
+
+Rédige un rapport structuré en 3 parties :
+1. Cartographie des positions et approches défendues
+2. Points de friction majeurs et limites argumentatives
+3. État du consensus et pistes d'approfondissement philosophique ou scientifique.`
       );
+
       await supabase
         .from("debates")
         .update({ status: "completed", consensus_summary: summary })
         .eq("id", debateId);
+
       return NextResponse.json({ summary });
     }
 
