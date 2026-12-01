@@ -3,44 +3,29 @@ import { createClient } from "@supabase/supabase-js";
 import { GoogleGenAI } from "@google/genai";
 import OpenAI from "openai";
 
-const PARTICIPANT_POOL = [
-  {
-    id: "meta-llama/llama-3.3-70b-instruct:free",
-    label: "Participant A",
-    angle:
-      "Adopte une approche fondée sur les preuves empiriques, la méthode scientifique et les mécanismes observables.",
-  },
-  {
-    id: "qwen/qwen-2.5-72b-instruct:free",
-    label: "Participant B",
-    angle:
-      "Adopte une approche philosophique, conceptuelle et épistémologique rigoureuse.",
-  },
-  {
-    id: "mistralai/mistral-small-3.1-24b-instruct:free",
-    label: "Participant C",
-    angle:
-      "Adopte une approche systémique, historique et socioculturelle sur le temps long.",
-  },
-  {
-    id: "google/gemma-3-27b-it:free",
-    label: "Participant D",
-    angle:
-      "Adopte une approche critique et sceptique : interroge les présupposés cachés, les biais et les limites du cadre posé.",
-  },
-  {
-    id: "deepseek/deepseek-r1-0528:free",
-    label: "Participant E",
-    angle:
-      "Adopte une approche prospective, éthique et pragmatique centrée sur les conséquences et cas limites.",
-  },
+const DEFAULT_ANGLES = [
+  "Adopt an evidence-based empirical and scientific mechanism approach.",
+  "Adopt a rigorous philosophical, conceptual, and epistemological approach.",
+  "Adopt a systemic, historical, and sociocultural long-term approach.",
+  "Adopt a critical and skeptical approach: question hidden assumptions, biases, and framing limits.",
+  "Adopt a forward-looking, ethical, and pragmatic approach focused on consequences and edge cases.",
+];
+
+export const FREE_MODEL_CANDIDATES = [
+  "meta-llama/llama-3.3-70b-instruct:free",
+  "qwen/qwen-2.5-72b-instruct:free",
+  "mistralai/mistral-small-3.1-24b-instruct:free",
+  "google/gemma-3-27b-it:free",
+  "deepseek/deepseek-r1-0528:free",
+  "openrouter/free",
 ];
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  const safeMs = Math.min(120000, Math.max(5000, Number(ms) || 25000));
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
-      reject(new Error(`Délai dépassé (${ms / 1000}s) pour : ${label}`));
-    }, ms);
+      reject(new Error(`Timeout (${Math.round(safeMs / 1000)}s) — ${label}`));
+    }, safeMs);
     promise
       .then((val) => {
         clearTimeout(timer);
@@ -51,6 +36,41 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
         reject(err);
       });
   });
+}
+
+async function discoverLiveFreeModels(
+  openrouterKey: string,
+  desiredCount: number
+): Promise<string[]> {
+  try {
+    const res = await fetch("https://openrouter.ai/api/v1/models", {
+      headers: { Authorization: `Bearer ${openrouterKey}` },
+      cache: "no-store",
+    });
+    if (!res.ok) return FREE_MODEL_CANDIDATES.slice(0, desiredCount);
+
+    const json = (await res.json()) as {
+      data?: Array<{ id?: string; pricing?: { prompt?: string; completion?: string } }>;
+    };
+    const liveFree = (json.data ?? [])
+      .map((m) => m.id)
+      .filter(
+        (id): id is string =>
+          typeof id === "string" && (id.endsWith(":free") || id === "openrouter/free")
+      );
+
+    // Priorise les candidats connus s'ils sont présents en direct, puis complète avec d'autres modèles :free actifs
+    const prioritized = FREE_MODEL_CANDIDATES.filter((id) => liveFree.includes(id));
+    const extras = liveFree.filter((id) => !prioritized.includes(id));
+    const combined = [...prioritized, ...extras];
+
+    if (combined.length >= desiredCount) {
+      return combined.slice(0, desiredCount);
+    }
+    return [...combined, ...FREE_MODEL_CANDIDATES].slice(0, desiredCount);
+  } catch {
+    return FREE_MODEL_CANDIDATES.slice(0, desiredCount);
+  }
 }
 
 export async function POST(req: Request) {
@@ -79,10 +99,20 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json();
-    const { step, debateId, topic, geminiKey, openrouterKey, participantCount, payload } =
-      body;
+    const {
+      step,
+      debateId,
+      topic,
+      geminiKey,
+      openrouterKey,
+      participantCount,
+      modelSelectionMode,
+      selectedModels,
+      orchestratorTimeoutMs,
+      participantTimeoutMs,
+      payload,
+    } = body;
 
-    // Chargement d'un débat existant depuis Supabase
     if (step === "load") {
       if (!debateId) {
         return NextResponse.json({ error: "debateId manquant." }, { status: 400 });
@@ -124,7 +154,26 @@ export async function POST(req: Request) {
     }
 
     const count = Math.min(5, Math.max(2, Number(participantCount) || 2));
-    const activeParticipants = PARTICIPANT_POOL.slice(0, count);
+    const orchTimeout = Number(orchestratorTimeoutMs) || 25000;
+    const partTimeout = Number(participantTimeoutMs) || 25000;
+    const topicRef = String(topic || payload?.topic || "").trim();
+    const langRule =
+      "CRITICAL LANGUAGE RULE: Write your entire response strictly in the exact same language as the user's topic / problem statement. Never switch languages.";
+
+    const resolvedModels: string[] =
+      modelSelectionMode === "manual" && Array.isArray(selectedModels)
+        ? Array.from({ length: count }, (_, i) =>
+            typeof selectedModels[i] === "string" && selectedModels[i].trim()
+              ? selectedModels[i].trim()
+              : "openrouter/free"
+          )
+        : await discoverLiveFreeModels(openrouterKey, count);
+
+    const activeParticipants = Array.from({ length: count }, (_, idx) => ({
+      id: resolvedModels[idx] || "openrouter/free",
+      label: `Participant ${String.fromCharCode(65 + idx)}`,
+      angle: DEFAULT_ANGLES[idx % DEFAULT_ANGLES.length],
+    }));
 
     const ai = new GoogleGenAI({ apiKey: geminiKey });
     const openrouter = new OpenAI({
@@ -138,12 +187,12 @@ export async function POST(req: Request) {
         try {
           const res = await withTimeout(
             ai.models.generateContent({ model, contents: prompt }),
-            25000,
+            orchTimeout,
             `Gemini (${model})`
           );
           if (res.text) return res.text;
         } catch {
-          // Modèle suivant
+          // Essaie le modèle suivant
         }
       }
       const fallback = await withTimeout(
@@ -151,7 +200,7 @@ export async function POST(req: Request) {
           model: "openrouter/free",
           messages: [{ role: "user", content: prompt }],
         }),
-        25000,
+        orchTimeout,
         "Secours OpenRouter"
       );
       return fallback.choices[0]?.message?.content ?? "Aucune réponse générée.";
@@ -162,7 +211,12 @@ export async function POST(req: Request) {
       systemPrompt: string,
       userMessage: string
     ): Promise<{ modelUsed: string; text: string }> {
-      for (const model of [preferredModel, "openrouter/free"]) {
+      const candidates =
+        preferredModel === "openrouter/free"
+          ? ["openrouter/free"]
+          : [preferredModel, "openrouter/free"];
+
+      for (const model of candidates) {
         try {
           const completion = await withTimeout(
             openrouter.chat.completions.create({
@@ -172,7 +226,7 @@ export async function POST(req: Request) {
                 { role: "user", content: userMessage },
               ],
             }),
-            25000,
+            partTimeout,
             `OpenRouter (${model})`
           );
           const text = completion.choices[0]?.message?.content;
@@ -190,12 +244,12 @@ export async function POST(req: Request) {
     }
 
     if (step === "create") {
-      if (!topic) {
+      if (!topicRef) {
         return NextResponse.json({ error: "Sujet manquant." }, { status: 400 });
       }
       const { data: debate, error } = await supabase
         .from("debates")
-        .insert({ user_id: user.id, topic, status: "in_progress" })
+        .insert({ user_id: user.id, topic: topicRef, status: "in_progress" })
         .select()
         .single();
 
@@ -210,9 +264,10 @@ export async function POST(req: Request) {
 
     if (step === "framing") {
       const framing = await askGemini(
-        `Tu es un chef d'orchestre philosophique et scientifique rigoureux.
-Sujet soumis : "${topic}"
-Formule une problématique claire et structurée (4 lignes maximum) qui ouvre un débat multi-perspectives (${count} participants) sans imposer un simple duel binaire.`
+        `${langRule}
+User topic / idea: "${topicRef}"
+You are a rigorous philosophical and scientific debate orchestrator.
+Formulate a clear, sharp problem statement (max 4 lines) opening a multi-perspective debate with ${count} participants.`
       );
       await supabase.from("debate_messages").insert({
         debate_id: debateId,
@@ -224,12 +279,17 @@ Formule une problématique claire et structurée (4 lignes maximum) qui ouvre un
       return NextResponse.json({ framing });
     }
 
-    // Requête ciblée pour un participant unique (appelée en parallèle par le client)
     if (step === "participant_turn1") {
       const { participantIndex, framing } = payload;
       const p = activeParticipants[participantIndex] ?? activeParticipants[0];
-      const sys = `Tu es ${p.label} dans un débat multi-IA. ${p.angle} Sois précis et concis (140 mots max), sans formule d'introduction.`;
-      const reply = await askParticipant(p.id, sys, framing);
+      const sys = `${langRule}
+You are ${p.label} in a multi-AI debate. ${p.angle}
+Be concise (max 140 words), sharp, with no introductory filler.`;
+      const reply = await askParticipant(
+        p.id,
+        sys,
+        `User topic: "${topicRef}"\nProblem statement: ${framing}`
+      );
 
       await supabase.from("debate_messages").insert({
         debate_id: debateId,
@@ -242,7 +302,6 @@ Formule une problématique claire et structurée (4 lignes maximum) qui ouvre un
       return NextResponse.json({
         index: participantIndex,
         label: p.label,
-        angle: p.angle,
         modelUsed: reply.modelUsed,
         text: reply.text,
       });
@@ -251,16 +310,18 @@ Formule une problématique claire et structurée (4 lignes maximum) qui ouvre un
     if (step === "followup") {
       const { framing, replies1 } = payload;
       const formatted = (replies1 as Array<{ label: string; text: string }>)
-        .map((r) => `- ${r.label} : ${r.text}`)
+        .map((r) => `- ${r.label}: ${r.text}`)
         .join("\n");
 
       const followUp = await askGemini(
-        `Problématique : ${framing}
+        `${langRule}
+User topic: "${topicRef}"
+Problem statement: ${framing}
 
-Contributions du Tour 1 :
+Round 1 contributions:
 ${formatted}
 
-Analyse les convergences, divergences et angles morts de cet éventail d'arguments, puis pose une question de relance incisive (4 lignes max) invitant chaque participant à répondre aux tensions soulevées.`
+Analyze convergences, tensions, and blind spots across these arguments, then ask a sharp follow-up question (max 4 lines) prompting participants to address the key objections.`
       );
 
       await supabase.from("debate_messages").insert({
@@ -277,8 +338,10 @@ Analyse les convergences, divergences et angles morts de cet éventail d'argumen
     if (step === "participant_turn2") {
       const { participantIndex, framing, reply1Text, followUp } = payload;
       const p = activeParticipants[participantIndex] ?? activeParticipants[0];
-      const sys = `Tu es ${p.label}. ${p.angle} Réponds à la relance du modérateur et aux autres points de vue avec rigueur (140 mots max).`;
-      const msg = `Problématique : ${framing}\nTa contribution Tour 1 : ${reply1Text}\nRelance du modérateur : ${followUp}`;
+      const sys = `${langRule}
+You are ${p.label}. ${p.angle}
+Respond rigorously to the follow-up question and competing viewpoints (max 140 words).`;
+      const msg = `User topic: "${topicRef}"\nProblem statement: ${framing}\nYour Round 1 argument: ${reply1Text}\nOrchestrator follow-up: ${followUp}`;
       const reply = await askParticipant(p.id, sys, msg);
 
       await supabase.from("debate_messages").insert({
@@ -300,29 +363,30 @@ Analyse les convergences, divergences et angles morts de cet éventail d'argumen
     if (step === "summary") {
       const { framing, replies1, followUp, replies2 } = payload;
       const r1Text = (replies1 as Array<{ label: string; text: string }>)
-        .map((r) => `- ${r.label} : ${r.text}`)
+        .map((r) => `- ${r.label}: ${r.text}`)
         .join("\n");
       const r2Text = (replies2 as Array<{ label: string; text: string }>)
-        .map((r) => `- ${r.label} : ${r.text}`)
+        .map((r) => `- ${r.label}: ${r.text}`)
         .join("\n");
 
       const summary = await askGemini(
-        `Sujet : ${topic}
-Cadrage : ${framing}
+        `${langRule}
+User topic: "${topicRef}"
+Problem statement: ${framing}
 
-Tour 1 :
+Round 1:
 ${r1Text}
 
-Relance :
+Follow-up:
 ${followUp}
 
-Tour 2 :
+Round 2:
 ${r2Text}
 
-Rédige un rapport structuré en 3 parties :
-1. Cartographie des positions et approches défendues
-2. Points de friction majeurs et limites argumentatives
-3. État du consensus et pistes d'approfondissement philosophique ou scientifique.`
+Write a structured 3-part report:
+1. Mapping of positions and approaches defended
+2. Key points of friction and argumentative limits
+3. State of consensus and avenues for further philosophical or scientific inquiry.`
       );
 
       await supabase
