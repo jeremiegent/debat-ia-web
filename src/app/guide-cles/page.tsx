@@ -1,32 +1,59 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { UI_TEXT, type UiLang } from "@/lib/i18n";
 
 export default function GuideClesPage() {
+  const [uiLang, setUiLang] = useState<UiLang>("fr");
+
+  useEffect(() => {
+    const savedLang = localStorage.getItem("debat_ui_lang") as UiLang | null;
+    if (savedLang && savedLang in UI_TEXT) {
+      setUiLang(savedLang);
+    }
+  }, []);
+
+  const t = UI_TEXT[uiLang];
+
+  function handleLangChange(nextLang: UiLang) {
+    setUiLang(nextLang);
+    localStorage.setItem("debat_ui_lang", nextLang);
+  }
+
   return (
     <main className="min-h-screen bg-slate-950 text-slate-100 p-6 md:p-10">
       <div className="max-w-3xl mx-auto space-y-8">
-        <header className="flex items-center justify-between gap-4 border-b border-slate-800 pb-5">
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-5">
           <div>
-            <h1 className="text-2xl font-semibold">
-              Guide pas à pas : obtenir ses clés API gratuites
-            </h1>
-            <p className="text-sm text-slate-400 mt-1">
-              Aucune carte bancaire requise pour démarrer avec le niveau gratuit.
-            </p>
+            <h1 className="text-2xl font-semibold">{t.guidePageTitle}</h1>
+            <p className="text-sm text-slate-400 mt-1">{t.guidePageSubtitle}</p>
           </div>
-          <Link
-            href="/"
-            className="rounded-lg border border-slate-700 px-3.5 py-1.5 text-sm text-slate-200 hover:bg-slate-900 transition"
-          >
-            ← Retour à l&apos;arène
-          </Link>
+          <div className="flex items-center gap-3">
+            <select
+              aria-label={t.uiLangLabel}
+              value={uiLang}
+              onChange={(e) => handleLangChange(e.target.value as UiLang)}
+              className="rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
+            >
+              <option value="fr">Français</option>
+              <option value="en">English</option>
+              <option value="de">Deutsch</option>
+              <option value="es">Español</option>
+            </select>
+            <Link
+              href="/"
+              className="rounded-lg border border-slate-700 px-3.5 py-1.5 text-sm text-slate-200 hover:bg-slate-900 transition"
+            >
+              {t.backToArena}
+            </Link>
+          </div>
         </header>
 
         <section className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-lg font-semibold text-indigo-300">
-              1. Clé API Gemini (Chef d&apos;orchestre)
+              {t.guideGeminiTitle}
             </h2>
             <span className="text-xs px-2.5 py-1 rounded-full bg-indigo-950 text-indigo-300 border border-indigo-800/60">
               Google AI Studio
@@ -34,7 +61,7 @@ export default function GuideClesPage() {
           </div>
           <ol className="list-decimal list-inside space-y-2.5 text-sm text-slate-300 leading-relaxed">
             <li>
-              Rends-toi sur{" "}
+              {t.guideGeminiStep1Prefix}{" "}
               <a
                 href="https://aistudio.google.com/"
                 target="_blank"
@@ -43,36 +70,30 @@ export default function GuideClesPage() {
               >
                 aistudio.google.com
               </a>{" "}
-              et connecte-toi avec ton compte Google.
+              {t.guideGeminiStep1Suffix}
             </li>
+            <li>{t.guideGeminiStep2}</li>
             <li>
-              Dans le menu latéral gauche, clique sur <strong>Get API key</strong>{" "}
-              (Obtenir une clé API).
+              {t.guideGeminiStep3Prefix}{" "}
+              <code className="text-amber-300">AIza...</code>
+              {t.guideGeminiStep3Suffix}
             </li>
-            <li>
-              Clique sur <strong>Create API key</strong>, sélectionne un projet (ou
-              crée-en un nouveau), puis copie la clé générée (elle commence souvent
-              par <code className="text-amber-300">AIza...</code>).
-            </li>
-            <li>
-              Colle cette clé dans le champ <strong>Clé Google AI Studio (Gemini)</strong>{" "}
-              sur l&apos;écran principal et clique sur <strong>Enregistrer les clés</strong>.
-            </li>
+            <li>{t.guideGeminiStep4}</li>
           </ol>
         </section>
 
         <section className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-lg font-semibold text-emerald-300">
-              2. Clé API OpenRouter (Participants multiples)
+              {t.guideOpenRouterTitle}
             </h2>
             <span className="text-xs px-2.5 py-1 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-800/60">
-              Modèles gratuits (:free)
+              {t.guideOpenRouterBadge}
             </span>
           </div>
           <ol className="list-decimal list-inside space-y-2.5 text-sm text-slate-300 leading-relaxed">
             <li>
-              Rends-toi sur{" "}
+              {t.guideOpenRouterStep1Prefix}{" "}
               <a
                 href="https://openrouter.ai/"
                 target="_blank"
@@ -81,31 +102,21 @@ export default function GuideClesPage() {
               >
                 openrouter.ai
               </a>{" "}
-              et crée un compte gratuit (avec Google ou e-mail).
+              {t.guideOpenRouterStep1Suffix}
             </li>
+            <li>{t.guideOpenRouterStep2}</li>
             <li>
-              Ouvre la section <strong>Keys</strong> (Clés API) dans ton espace
-              personnel.
+              {t.guideOpenRouterStep3Prefix}{" "}
+              <code className="text-slate-200">ai-arena</code>
+              {t.guideOpenRouterStep3Suffix}
             </li>
-            <li>
-              Clique sur <strong>Create Key</strong>, donne-lui un nom (ex.{" "}
-              <code className="text-slate-200">ai-arena</code>) et copie la clé (elle
-              commence par <code className="text-amber-300">sk-or-v1-...</code>).
-            </li>
-            <li>
-              Colle cette clé dans le champ <strong>Clé OpenRouter</strong> sur
-              l&apos;écran principal et clique sur <strong>Enregistrer les clés</strong>.
-            </li>
+            <li>{t.guideOpenRouterStep4}</li>
           </ol>
         </section>
 
         <div className="rounded-xl border border-amber-900/50 bg-amber-950/20 p-5 text-xs text-amber-200/90 space-y-1.5">
-          <p className="font-semibold text-amber-300">Conseil pratique</p>
-          <p>
-            Les modèles gratuits peuvent parfois connaître des pics de charge ou des
-            limites quotidiennes (`429 free-models-per-day`) : l&apos;orchestrateur
-            gère les timeouts et bascule automatiquement en cas de saturation.
-          </p>
+          <p className="font-semibold text-amber-300">{t.guideTipTitle}</p>
+          <p>{t.guideTipBody}</p>
         </div>
       </div>
     </main>

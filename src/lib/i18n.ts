@@ -16,6 +16,7 @@ export const UI_TEXT: Record<
     historyTitle: string;
     noHistory: string;
     clickToLoad: string;
+    deleteDebateTitle: string;
     statusLabel: string;
     newTopicTitle: string;
     topicPlaceholder: string;
@@ -55,6 +56,26 @@ export const UI_TEXT: Record<
     errMissingTopic: string;
     errMissingKeys: string;
     errSessionExpired: string;
+    guidePageTitle: string;
+    guidePageSubtitle: string;
+    backToArena: string;
+    guideGeminiTitle: string;
+    guideGeminiStep1Prefix: string;
+    guideGeminiStep1Suffix: string;
+    guideGeminiStep2: string;
+    guideGeminiStep3Prefix: string;
+    guideGeminiStep3Suffix: string;
+    guideGeminiStep4: string;
+    guideOpenRouterTitle: string;
+    guideOpenRouterBadge: string;
+    guideOpenRouterStep1Prefix: string;
+    guideOpenRouterStep1Suffix: string;
+    guideOpenRouterStep2: string;
+    guideOpenRouterStep3Prefix: string;
+    guideOpenRouterStep3Suffix: string;
+    guideOpenRouterStep4: string;
+    guideTipTitle: string;
+    guideTipBody: string;
   }
 > = {
   fr: {
@@ -71,6 +92,7 @@ export const UI_TEXT: Record<
     historyTitle: "Débats enregistrés",
     noHistory: "Aucun débat enregistré pour le moment.",
     clickToLoad: "Cliquer pour charger",
+    deleteDebateTitle: "Supprimer ce débat",
     statusLabel: "Statut",
     newTopicTitle: "Nouvelle idée ou problématique",
     topicPlaceholder:
@@ -113,6 +135,34 @@ export const UI_TEXT: Record<
     errMissingKeys:
       "Renseigne et enregistre tes clés Gemini et OpenRouter d'abord (consulte le guide si besoin).",
     errSessionExpired: "Session expirée, reconnecte-toi.",
+    guidePageTitle: "Guide pas à pas : obtenir ses clés API gratuites",
+    guidePageSubtitle:
+      "Aucune carte bancaire requise pour démarrer avec le niveau gratuit.",
+    backToArena: "← Retour à l'arène",
+    guideGeminiTitle: "1. Clé API Gemini (Chef d'orchestre)",
+    guideGeminiStep1Prefix: "Rends-toi sur",
+    guideGeminiStep1Suffix: "et connecte-toi avec ton compte Google.",
+    guideGeminiStep2:
+      "Dans le menu latéral gauche, clique sur Get API key (Obtenir une clé API).",
+    guideGeminiStep3Prefix:
+      "Clique sur Create API key, sélectionne un projet (ou crée-en un nouveau), puis copie la clé générée (elle commence souvent par",
+    guideGeminiStep3Suffix: ").",
+    guideGeminiStep4:
+      "Colle cette clé dans le champ Clé Google AI Studio (Gemini) sur l'écran principal et clique sur Enregistrer les clés.",
+    guideOpenRouterTitle: "2. Clé API OpenRouter (Participants multiples)",
+    guideOpenRouterBadge: "Modèles gratuits (:free)",
+    guideOpenRouterStep1Prefix: "Rends-toi sur",
+    guideOpenRouterStep1Suffix: "et crée un compte gratuit (avec Google ou e-mail).",
+    guideOpenRouterStep2:
+      "Ouvre la section Keys (Clés API) dans ton espace personnel.",
+    guideOpenRouterStep3Prefix:
+      "Clique sur Create Key, donne-lui un nom (ex.",
+    guideOpenRouterStep3Suffix: ") et copie la clé (elle commence par sk-or-v1-...).",
+    guideOpenRouterStep4:
+      "Colle cette clé dans le champ Clé OpenRouter sur l'écran principal et clique sur Enregistrer les clés.",
+    guideTipTitle: "Conseil pratique",
+    guideTipBody:
+      "Les modèles gratuits peuvent parfois connaître des pics de charge ou des limites quotidiennes (429 free-models-per-day) : l'orchestrateur gère les timeouts et bascule automatiquement en cas de saturation.",
   },
   en: {
     appTitle: "Multi-AI Debate Arena",
@@ -128,6 +178,7 @@ export const UI_TEXT: Record<
     historyTitle: "Saved debates",
     noHistory: "No saved debates yet.",
     clickToLoad: "Click to load",
+    deleteDebateTitle: "Delete this debate",
     statusLabel: "Status",
     newTopicTitle: "New idea or problem statement",
     topicPlaceholder:
@@ -170,6 +221,34 @@ export const UI_TEXT: Record<
     errMissingKeys:
       "Enter and save your Gemini and OpenRouter keys first (check the guide if needed).",
     errSessionExpired: "Session expired, please sign in again.",
+    guidePageTitle: "Step-by-step guide: get your free API keys",
+    guidePageSubtitle:
+      "No credit card required to get started on the free tier.",
+    backToArena: "← Back to arena",
+    guideGeminiTitle: "1. Gemini API Key (Orchestrator)",
+    guideGeminiStep1Prefix: "Go to",
+    guideGeminiStep1Suffix: "and sign in with your Google account.",
+    guideGeminiStep2:
+      "In the left sidebar, click Get API key.",
+    guideGeminiStep3Prefix:
+      "Click Create API key, select or create a project, and copy the generated key (it often starts with",
+    guideGeminiStep3Suffix: ").",
+    guideGeminiStep4:
+      "Paste this key into the Google AI Studio Key (Gemini) field on the main screen and click Save keys.",
+    guideOpenRouterTitle: "2. OpenRouter API Key (Multiple participants)",
+    guideOpenRouterBadge: "Free models (:free)",
+    guideOpenRouterStep1Prefix: "Go to",
+    guideOpenRouterStep1Suffix: "and create a free account (with Google or email).",
+    guideOpenRouterStep2:
+      "Open the Keys section in your account dashboard.",
+    guideOpenRouterStep3Prefix:
+      "Click Create Key, give it a name (e.g.",
+    guideOpenRouterStep3Suffix: ") and copy the key (it starts with sk-or-v1-...).",
+    guideOpenRouterStep4:
+      "Paste this key into the OpenRouter Key field on the main screen and click Save keys.",
+    guideTipTitle: "Practical tip",
+    guideTipBody:
+      "Free models can experience traffic spikes or daily limits (429 free-models-per-day): the orchestrator handles timeouts and switches engines automatically when needed.",
   },
   de: {
     appTitle: "Multi-KI-Debattenarena",
@@ -185,6 +264,7 @@ export const UI_TEXT: Record<
     historyTitle: "Gespeicherte Debatten",
     noHistory: "Noch keine gespeicherten Debatten.",
     clickToLoad: "Zum Laden klicken",
+    deleteDebateTitle: "Diese Debatte löschen",
     statusLabel: "Status",
     newTopicTitle: "Neue Idee oder Fragestellung",
     topicPlaceholder:
@@ -227,6 +307,34 @@ export const UI_TEXT: Record<
     errMissingKeys:
       "Gib zuerst deine Gemini- und OpenRouter-Keys ein und speichere sie (siehe Anleitung).",
     errSessionExpired: "Sitzung abgelaufen, bitte neu anmelden.",
+    guidePageTitle: "Schritt-für-Schritt-Anleitung: kostenlose API-Keys erhalten",
+    guidePageSubtitle:
+      "Für den kostenlosen Einstieg ist keine Kreditkarte erforderlich.",
+    backToArena: "← Zurück zur Arena",
+    guideGeminiTitle: "1. Gemini API-Key (Orchestrator)",
+    guideGeminiStep1Prefix: "Gehe auf",
+    guideGeminiStep1Suffix: "und melde dich mit deinem Google-Konto an.",
+    guideGeminiStep2:
+      "Klicke in der linken Seitenleiste auf Get API key.",
+    guideGeminiStep3Prefix:
+      "Klicke auf Create API key, wähle ein Projekt aus (oder erstelle eines) und kopiere den Key (beginnt oft mit",
+    guideGeminiStep3Suffix: ").",
+    guideGeminiStep4:
+      "Füge den Key im Feld Google AI Studio Key (Gemini) auf der Hauptseite ein und klicke auf Keys speichern.",
+    guideOpenRouterTitle: "2. OpenRouter API-Key (Mehrere Teilnehmer)",
+    guideOpenRouterBadge: "Kostenlose Modelle (:free)",
+    guideOpenRouterStep1Prefix: "Gehe auf",
+    guideOpenRouterStep1Suffix: "und erstelle ein kostenloses Konto (mit Google oder E-Mail).",
+    guideOpenRouterStep2:
+      "Öffne in deinem Konto den Bereich Keys.",
+    guideOpenRouterStep3Prefix:
+      "Klicke auf Create Key, vergib einen Namen (z. B.",
+    guideOpenRouterStep3Suffix: ") und kopiere den Key (beginnt mit sk-or-v1-...).",
+    guideOpenRouterStep4:
+      "Füge den Key im Feld OpenRouter Key auf der Hauptseite ein und klicke auf Keys speichern.",
+    guideTipTitle: "Praxistipp",
+    guideTipBody:
+      "Kostenlose Modelle können Lastspitzen oder Tageslimits (429 free-models-per-day) erreichen: Der Orchestrator verarbeitet Timeouts und wechselt bei Bedarf automatisch den Engine-Pfad.",
   },
   es: {
     appTitle: "Arena de Debate Multi-IA",
@@ -242,6 +350,7 @@ export const UI_TEXT: Record<
     historyTitle: "Debates guardados",
     noHistory: "Aún no hay debates guardados.",
     clickToLoad: "Clic para cargar",
+    deleteDebateTitle: "Eliminar este debate",
     statusLabel: "Estado",
     newTopicTitle: "Nueva idea o problemática",
     topicPlaceholder:
@@ -284,5 +393,33 @@ export const UI_TEXT: Record<
     errMissingKeys:
       "Introduce y guarda primero tus claves de Gemini y OpenRouter (consulta la guía si lo necesitas).",
     errSessionExpired: "Sesión caducada, vuelve a iniciar sesión.",
+    guidePageTitle: "Guía paso a paso: obtener tus claves API gratuitas",
+    guidePageSubtitle:
+      "No se requiere tarjeta bancaria para empezar en el nivel gratuito.",
+    backToArena: "← Volver a la arena",
+    guideGeminiTitle: "1. Clave API Gemini (Orquestador)",
+    guideGeminiStep1Prefix: "Ve a",
+    guideGeminiStep1Suffix: "e inicia sesión con tu cuenta de Google.",
+    guideGeminiStep2:
+      "En el menú lateral izquierdo, haz clic en Get API key.",
+    guideGeminiStep3Prefix:
+      "Haz clic en Create API key, selecciona o crea un proyecto y copia la clave generada (suele empezar por",
+    guideGeminiStep3Suffix: ").",
+    guideGeminiStep4:
+      "Pega esta clave en el campo Clave Google AI Studio (Gemini) en la pantalla principal y haz clic en Guardar claves.",
+    guideOpenRouterTitle: "2. Clave API OpenRouter (Múltiples participantes)",
+    guideOpenRouterBadge: "Modelos gratuitos (:free)",
+    guideOpenRouterStep1Prefix: "Ve a",
+    guideOpenRouterStep1Suffix: "y crea una cuenta gratuita (con Google o correo).",
+    guideOpenRouterStep2:
+      "Abre la sección Keys en tu panel de usuario.",
+    guideOpenRouterStep3Prefix:
+      "Haz clic en Create Key, asígnale un nombre (ej.",
+    guideOpenRouterStep3Suffix: ") y copia la clave (empieza por sk-or-v1-...).",
+    guideOpenRouterStep4:
+      "Pega esta clave en el campo Clave OpenRouter en la pantalla principal y haz clic en Guardar claves.",
+    guideTipTitle: "Consejo práctico",
+    guideTipBody:
+      "Los modelos gratuitos pueden sufrir picos de carga o límites diarios (429 free-models-per-day): el orquestador gestiona los timeouts y cambia automáticamente de motor cuando es necesario.",
   },
 };
