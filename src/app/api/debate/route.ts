@@ -155,6 +155,28 @@ export async function POST(req: Request) {
       return NextResponse.json({ debate, messages: messages ?? [] });
     }
 
+    if (step === "delete") {
+      if (!debateId) {
+        return NextResponse.json({ error: "debateId manquant." }, { status: 400 });
+      }
+
+      await supabase.from("debate_messages").delete().eq("debate_id", debateId);
+
+      const { error: delErr } = await supabase
+        .from("debates")
+        .delete()
+        .eq("id", debateId);
+
+      if (delErr) {
+        return NextResponse.json(
+          { error: `Suppression impossible : ${delErr.message}` },
+          { status: 500 }
+        );
+      }
+
+      return NextResponse.json({ deletedId: debateId });
+    }
+
     if (!geminiKey || !openrouterKey) {
       return NextResponse.json(
         { error: "Les clés Gemini et OpenRouter sont requises." },
@@ -170,13 +192,14 @@ export async function POST(req: Request) {
     const langRule =
       "CRITICAL LANGUAGE RULE: Write your entire response strictly in the exact same language as the user's topic / problem statement. Never switch languages.";
 
-    const resolvedModels: string[] = isManual && Array.isArray(selectedModels)
-      ? Array.from({ length: count }, (_, i) =>
-          typeof selectedModels[i] === "string" && selectedModels[i].trim()
-            ? selectedModels[i].trim()
-            : "openrouter/free"
-        )
-      : await discoverLiveFreeModels(openrouterKey, count);
+    const resolvedModels: string[] =
+      isManual && Array.isArray(selectedModels)
+        ? Array.from({ length: count }, (_, i) =>
+            typeof selectedModels[i] === "string" && selectedModels[i].trim()
+              ? selectedModels[i].trim()
+              : "openrouter/free"
+          )
+        : await discoverLiveFreeModels(openrouterKey, count);
 
     const activeParticipants = Array.from({ length: count }, (_, idx) => ({
       id: resolvedModels[idx] || "openrouter/free",
@@ -218,7 +241,6 @@ export async function POST(req: Request) {
         }
       }
 
-      // Bascule vers OpenRouter si Gemini est indisponible ou à bout de quota
       try {
         const fallback = await withTimeout(
           openrouter.chat.completions.create({
@@ -306,7 +328,6 @@ export async function POST(req: Request) {
         }
       }
 
-      // Bascule vers Gemini si OpenRouter est bloqué par la limite quotidienne (429)
       if (hitDailyLimit) {
         try {
           const geminiFallback = await withTimeout(

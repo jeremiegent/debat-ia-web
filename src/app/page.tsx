@@ -191,6 +191,49 @@ export default function HomePage() {
     }
   }
 
+  async function deleteDebate(debateId: string) {
+    setErrorMsg(null);
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData.session?.access_token;
+    if (!accessToken) {
+      setErrorMsg(t.errSessionExpired);
+      return;
+    }
+
+    try {
+      const res = await fetch("/api/debate", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          step: "delete",
+          debateId,
+          geminiKey: geminiKey.trim() || "placeholder",
+          openrouterKey: openrouterKey.trim() || "placeholder",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || "Erreur lors de la suppression.");
+        return;
+      }
+
+      setHistory((prev) => prev.filter((d) => d.id !== debateId));
+      if (activeDebateId === debateId) {
+        setActiveDebateId(null);
+        setFraming(null);
+        setParticipants([]);
+        setFollowUp(null);
+        setSummary(null);
+        setTopic("");
+      }
+    } catch {
+      setErrorMsg("Erreur réseau lors de la suppression.");
+    }
+  }
+
   function saveKeys() {
     localStorage.setItem("debat_gemini_key", geminiKey.trim());
     localStorage.setItem("debat_openrouter_key", openrouterKey.trim());
@@ -572,15 +615,18 @@ export default function HomePage() {
                   {history.map((item) => {
                     const isSelected = activeDebateId === item.id;
                     return (
-                      <li key={item.id}>
+                      <li
+                        key={item.id}
+                        className={`flex items-start justify-between gap-2 rounded-lg border p-3 text-xs transition ${
+                          isSelected
+                            ? "bg-indigo-950/40 border-indigo-600/70"
+                            : "bg-slate-950 border-slate-800 hover:border-slate-700 hover:bg-slate-900/70"
+                        }`}
+                      >
                         <button
                           type="button"
                           onClick={() => openSavedDebate(item)}
-                          className={`w-full text-left rounded-lg border p-3 text-xs space-y-1 transition cursor-pointer ${
-                            isSelected
-                              ? "bg-indigo-950/40 border-indigo-600/70"
-                              : "bg-slate-950 border-slate-800 hover:border-slate-700 hover:bg-slate-900/70"
-                          }`}
+                          className="flex-1 text-left space-y-1 cursor-pointer"
                         >
                           <p className="font-medium text-slate-200 line-clamp-2">
                             {item.topic}
@@ -588,6 +634,16 @@ export default function HomePage() {
                           <p className="text-slate-400">
                             {t.statusLabel} : {item.status} · {t.clickToLoad}
                           </p>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteDebate(item.id)}
+                          disabled={running}
+                          title="Supprimer ce débat"
+                          aria-label="Supprimer ce débat"
+                          className="shrink-0 rounded px-2 py-1 text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 disabled:opacity-40 transition cursor-pointer"
+                        >
+                          ✕
                         </button>
                       </li>
                     );
