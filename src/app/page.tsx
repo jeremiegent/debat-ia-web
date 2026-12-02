@@ -7,15 +7,6 @@ import { UI_TEXT, type UiLang } from "@/lib/i18n";
 import { ArenaBackdrop } from "@/components/ArenaBackdrop";
 import type { User } from "@supabase/supabase-js";
 
-const FREE_MODELS = [
-  "meta-llama/llama-3.3-70b-instruct:free",
-  "qwen/qwen-2.5-72b-instruct:free",
-  "mistralai/mistral-small-3.1-24b-instruct:free",
-  "google/gemma-3-27b-it:free",
-  "deepseek/deepseek-r1-0528:free",
-  "openrouter/free",
-];
-
 interface DebateRecord {
   id: string;
   topic: string;
@@ -81,14 +72,12 @@ export default function HomePage() {
   const [challengeCount, setChallengeCount] = useState<number>(1);
   const [dialogueTurns, setDialogueTurns] = useState<number>(2);
 
+  const [availableGeminiModels, setAvailableGeminiModels] = useState<string[]>([]);
+  const [availableOpenRouterModels, setAvailableOpenRouterModels] = useState<string[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
+
   const [modelSelectionMode, setModelSelectionMode] = useState<"auto" | "manual">("auto");
-  const [selectedModels, setSelectedModels] = useState<string[]>([
-    FREE_MODELS[0],
-    FREE_MODELS[1],
-    FREE_MODELS[2],
-    FREE_MODELS[3],
-    FREE_MODELS[4],
-  ]);
+  const [selectedModels, setSelectedModels] = useState<string[]>([]);
   const [orchestratorTimeoutMs, setOrchestratorTimeoutMs] = useState<number>(25000);
   const [participantTimeoutMs, setParticipantTimeoutMs] = useState<number>(25000);
 
@@ -110,7 +99,59 @@ export default function HomePage() {
 
   const [history, setHistory] = useState<DebateRecord[]>([]);
 
-async function syncAccountData(accessToken: string) {
+  async function refreshLiveModels(
+    accessToken?: string,
+    overrideGemini?: string,
+    overrideOpenRouter?: string
+  ) {
+    setLoadingModels(true);
+    try {
+      let token = accessToken;
+      if (!token) {
+        const { data: sessionData } = await supabase.auth.getSession();
+        token = sessionData.session?.access_token;
+      }
+
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (token) headers.Authorization = `Bearer ${token}`;
+
+      const res = await fetch("/api/models", {
+        method: "POST",
+        headers,
+        cache: "no-store",
+        body: JSON.stringify({
+          geminiKey: (overrideGemini ?? geminiKey).trim(),
+          openrouterKey: (overrideOpenRouter ?? openrouterKey).trim(),
+        }),
+      });
+
+      if (!res.ok) return;
+      const data = await res.json();
+      const gList: string[] = Array.isArray(data.geminiModels) ? data.geminiModels : [];
+      const oList: string[] = Array.isArray(data.openrouterFreeModels)
+        ? data.openrouterFreeModels
+        : [];
+
+      setAvailableGeminiModels(gList);
+      setAvailableOpenRouterModels(oList);
+
+      setSelectedModels((prev) => {
+        const pool = oList.length > 0 ? oList : gList;
+        if (pool.length === 0) return prev;
+        return Array.from({ length: 5 }, (_, idx) =>
+          prev[idx] && pool.includes(prev[idx])
+            ? prev[idx]
+            : pool[idx % pool.length]
+        );
+      });
+    } finally {
+      setLoadingModels(false);
+    }
+  }
+
+  async function syncAccountData(accessToken: string) {
     loadHistory();
     try {
       const res = await fetch("/api/keys", {
@@ -133,6 +174,7 @@ async function syncAccountData(accessToken: string) {
               : "Erreur de synchronisation du profil."
           }`
         );
+        await refreshLiveModels(accessToken);
         return;
       }
 
@@ -158,6 +200,8 @@ async function syncAccountData(accessToken: string) {
         setTokensUsed(keysJson.tokensUsed);
         localStorage.setItem("debat_tokens_used", String(keysJson.tokensUsed));
       }
+
+      await refreshLiveModels(accessToken, gKey, oKey);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Erreur réseau";
       setErrorMsg(`[GET /api/keys] ${msg}`);
@@ -190,13 +234,15 @@ async function syncAccountData(accessToken: string) {
       }
     });
 
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
-      setLoadingAuth(false);
-      if (session?.access_token) {
-        syncAccountData(session.access_token);
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        setUser(session?.user ?? null);
+        setLoadingAuth(false);
+        if (session?.access_token) {
+          syncAccountData(session.access_token);
+        }
       }
-    });
+    );
 
     return () => {
       listener.subscription.unsubscribe();
@@ -231,7 +277,11 @@ async function syncAccountData(accessToken: string) {
   }
 
   function updateParticipantModel(idx: number, modelId: string) {
-    setSelectedModels((prev) => prev.map((m, i) => (i === idx ? modelId : m)));
+    setSelectedModels((prev) => {
+      const next = [...prev];
+      next[idx] = modelId;
+      return next;
+    });
   }
 
   async function loadHistory() {
@@ -595,7 +645,9 @@ async function syncAccountData(accessToken: string) {
             index: idx,
             label: `Participant ${String.fromCharCode(65 + idx)}`,
             modelUsed:
-              modelSelectionMode === "manual" ? selectedModels[idx] : "auto...",
+              modelSelectionMode === "manual"
+                ? selectedModels[idx] || "auto..."
+                : "auto...",
             turn1: null,
             turn1Tokens: null,
             turn2: null,
@@ -709,6 +761,12 @@ async function syncAccountData(accessToken: string) {
   }
 
   const tokensRemaining = Math.max(0, tokenBudget - tokensUsed);
+  const manualModelOptions = Array.from(
+    new Set([
+      ...availableOpenRouterModels,
+      ...availableGeminiModels.map((m) => `google/${m}`),
+    ])
+  );
 
   const langSwitcher = (
     <div className="flex items-center gap-2">
@@ -1096,9 +1154,19 @@ async function syncAccountData(accessToken: string) {
               </div>
 
               <div className="space-y-2.5 border-t border-slate-800/80 pt-3">
-                <label htmlFor="modelMode" className="block text-xs text-slate-400">
-                  {t.modelModeLabel}
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="modelMode" className="block text-xs text-slate-400">
+                    {t.modelModeLabel}
+                  </label>
+                  <button
+                    type="button"
+                    disabled={running || loadingModels}
+                    onClick={() => refreshLiveModels()}
+                    className="text-[11px] text-indigo-400 hover:text-indigo-300 underline disabled:opacity-50 cursor-pointer"
+                  >
+                    {loadingModels ? "Actualisation..." : "Actualiser modèles"}
+                  </button>
+                </div>
                 <select
                   id="modelMode"
                   value={modelSelectionMode}
@@ -1118,20 +1186,22 @@ async function syncAccountData(accessToken: string) {
                       { length: mode === "dialogue" ? 2 : participantCount },
                       (_, idx) => {
                         const label = `LLM #${idx + 1}`;
+                        const currentVal =
+                          selectedModels[idx] || manualModelOptions[idx] || "";
                         return (
                           <div key={idx}>
                             <label className="block text-[11px] text-slate-400 mb-1">
                               {t.participantModelLabel(label)}
                             </label>
                             <select
-                              value={selectedModels[idx] || FREE_MODELS[0]}
+                              value={currentVal}
                               onChange={(e) =>
                                 updateParticipantModel(idx, e.target.value)
                               }
-                              disabled={running}
+                              disabled={running || manualModelOptions.length === 0}
                               className="w-full rounded-lg bg-slate-950/90 border border-slate-800 px-2.5 py-1.5 text-xs text-slate-100"
                             >
-                              {FREE_MODELS.map((m) => (
+                              {manualModelOptions.map((m) => (
                                 <option key={m} value={m}>
                                   {m}
                                 </option>

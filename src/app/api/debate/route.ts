@@ -12,15 +12,6 @@ const DEFAULT_ANGLES = [
   "Adopt a forward-looking, ethical, and pragmatic approach focused on consequences and edge cases.",
 ];
 
-export const FREE_MODEL_CANDIDATES = [
-  "meta-llama/llama-3.3-70b-instruct:free",
-  "qwen/qwen-2.5-72b-instruct:free",
-  "mistralai/mistral-small-3.1-24b-instruct:free",
-  "google/gemma-3-27b-it:free",
-  "deepseek/deepseek-r1-0528:free",
-  "openrouter/free",
-];
-
 function estimateTokens(input: string, output: string): number {
   const totalChars = (input?.length ?? 0) + (output?.length ?? 0);
   return Math.max(1, Math.round(totalChars / 4));
@@ -54,37 +45,60 @@ function isRateLimitError(err: unknown): boolean {
   );
 }
 
-async function discoverLiveFreeModels(
+async function discoverLiveGeminiModels(ai: GoogleGenAI): Promise<string[]> {
+  try {
+    const discovered: string[] = [];
+    const pager = await ai.models.list({ config: { pageSize: 100 } });
+    for await (const m of pager) {
+      const rawName = typeof m.name === "string" ? m.name : "";
+      const cleanId = rawName.replace(/^models\//, "").trim();
+      const actions = Array.isArray(m.supportedActions) ? m.supportedActions : [];
+      const supportsGen =
+        actions.length === 0 || actions.includes("generateContent");
+      if (cleanId && supportsGen && !discovered.includes(cleanId)) {
+        discovered.push(cleanId);
+      }
+    }
+    return discovered;
+  } catch {
+    return [];
+  }
+}
+
+async function discoverLiveOpenRouterFreeModels(
   openrouterKey: string,
   desiredCount: number
 ): Promise<string[]> {
   try {
     const res = await fetch("https://openrouter.ai/api/v1/models", {
-      headers: { Authorization: `Bearer ${openrouterKey}` },
+      headers: openrouterKey ? { Authorization: `Bearer ${openrouterKey}` } : {},
       cache: "no-store",
     });
-    if (!res.ok) return FREE_MODEL_CANDIDATES.slice(0, desiredCount);
+    if (!res.ok) return ["openrouter/free"];
 
     const json = (await res.json()) as {
-      data?: Array<{ id?: string }>;
+      data?: Array<{
+        id?: string;
+        pricing?: { prompt?: string; completion?: string };
+      }>;
     };
-    const liveFree = (json.data ?? [])
-      .map((m) => m.id)
-      .filter(
-        (id): id is string =>
-          typeof id === "string" && (id.endsWith(":free") || id === "openrouter/free")
-      );
 
-    const prioritized = FREE_MODEL_CANDIDATES.filter((id) => liveFree.includes(id));
-    const extras = liveFree.filter((id) => !prioritized.includes(id));
-    const combined = [...prioritized, ...extras];
-
-    if (combined.length >= desiredCount) {
-      return combined.slice(0, desiredCount);
+    const liveFree: string[] = [];
+    for (const item of json.data ?? []) {
+      const id = typeof item.id === "string" ? item.id.trim() : "";
+      if (!id) continue;
+      const isFreePricing =
+        item.pricing?.prompt === "0" && item.pricing?.completion === "0";
+      const isFreeVariant = id.endsWith(":free") || id === "openrouter/free";
+      if ((isFreeVariant || isFreePricing) && !liveFree.includes(id)) {
+        liveFree.push(id);
+      }
     }
-    return [...combined, ...FREE_MODEL_CANDIDATES].slice(0, desiredCount);
+
+    if (liveFree.length === 0) return ["openrouter/free"];
+    return liveFree.slice(0, Math.max(desiredCount, liveFree.length));
   } catch {
-    return FREE_MODEL_CANDIDATES.slice(0, desiredCount);
+    return ["openrouter/free"];
   }
 }
 
@@ -222,6 +236,10 @@ export async function POST(req: Request) {
     const langRule =
       "CRITICAL LANGUAGE RULE: Write your entire response strictly in the exact same language as the user's topic / problem statement. Never switch languages.";
 
+    const liveFreePool = isManual
+      ? []
+      : await discoverLiveOpenRouterFreeModels(openrouterKey, count);
+
     const resolvedModels: string[] =
       isManual && Array.isArray(selectedModels)
         ? Array.from({ length: count }, (_, i) =>
@@ -229,7 +247,10 @@ export async function POST(req: Request) {
               ? selectedModels[i].trim()
               : "openrouter/free"
           )
-        : await discoverLiveFreeModels(openrouterKey, count);
+        : Array.from(
+            { length: count },
+            (_, i) => liveFreePool[i % liveFreePool.length] || "openrouter/free"
+          );
 
     const activeParticipants = Array.from({ length: count }, (_, idx) => ({
       id: resolvedModels[idx] || "openrouter/free",
@@ -245,16 +266,19 @@ export async function POST(req: Request) {
       apiKey: openrouterKey,
     });
 
+    let cachedGeminiModels: string[] | null = null;
+    async function getGeminiModels(): Promise<string[]> {
+      if (cachedGeminiModels !== null) return cachedGeminiModels;
+      cachedGeminiModels = await discoverLiveGeminiModels(ai);
+      return cachedGeminiModels;
+    }
+
     async function askOrchestrator(
       prompt: string
     ): Promise<{ text: string; modelUsed: string; tokensUsed: number; notice?: string }> {
-      const geminiModels = [
-        "gemini-3.8-flash",
-        "gemini-3.8-flash-lite",
-        "gemini-3.8-pro",
-      ];
-
+      const geminiModels = await getGeminiModels();
       let geminiHitQuota = false;
+      let lastGeminiErr = "";
 
       for (const model of geminiModels) {
         try {
@@ -275,6 +299,7 @@ export async function POST(req: Request) {
             };
           }
         } catch (err) {
+          lastGeminiErr = err instanceof Error ? err.message : String(err ?? "");
           if (isRateLimitError(err)) {
             geminiHitQuota = true;
           }
@@ -302,7 +327,9 @@ export async function POST(req: Request) {
                 : estimateTokens(prompt, text),
             notice: geminiHitQuota
               ? "Quota/limite Gemini atteinte : bascule de l'orchestrateur sur OpenRouter (openrouter/free)."
-              : "Gemini indisponible dans le délai : bascule de l'orchestrateur sur OpenRouter (openrouter/free).",
+              : geminiModels.length === 0
+                ? "Aucun modèle Gemini détecté dynamiquement : bascule de l'orchestrateur sur OpenRouter (openrouter/free)."
+                : `Gemini indisponible (${lastGeminiErr || "erreur"}) : bascule de l'orchestrateur sur OpenRouter (openrouter/free).`,
           };
         }
       } catch (err) {
@@ -325,7 +352,7 @@ export async function POST(req: Request) {
         modelUsed: "indisponible",
         tokensUsed: estimateTokens(prompt, failTxt),
         notice:
-          "Orchestration en échec : vérifiez vos quotas/crédits ou augmentez le timeout de l'orchestrateur.",
+          "Orchestration en échec : vérifiez vos clés/quotas ou augmentez le timeout de l'orchestrateur.",
       };
     }
 
@@ -389,30 +416,33 @@ export async function POST(req: Request) {
       }
 
       if (hitDailyLimit) {
-        try {
-          const geminiFallback = await withTimeout(
-            ai.models.generateContent({
-              model: "gemini-3.8-flash-lite",
-              contents: `${systemPrompt}\n\n${userMessage}`,
-            }),
-            partTimeout,
-            "Secours Gemini"
-          );
-          if (geminiFallback.text) {
-            const apiTokens = geminiFallback.usageMetadata?.totalTokenCount;
-            return {
-              modelUsed: "gemini-3.8-flash-lite (bascule)",
-              text: geminiFallback.text,
-              tokensUsed:
-                typeof apiTokens === "number" && apiTokens > 0
-                  ? apiTokens
-                  : estimateTokens(`${systemPrompt}\n${userMessage}`, geminiFallback.text),
-              notice:
-                "Limite quotidienne OpenRouter (429 free-models-per-day) atteinte : bascule automatique sur Gemini.",
-            };
+        const geminiModels = await getGeminiModels();
+        for (const gModel of geminiModels) {
+          try {
+            const geminiFallback = await withTimeout(
+              ai.models.generateContent({
+                model: gModel,
+                contents: `${systemPrompt}\n\n${userMessage}`,
+              }),
+              partTimeout,
+              `Secours Gemini (${gModel})`
+            );
+            if (geminiFallback.text) {
+              const apiTokens = geminiFallback.usageMetadata?.totalTokenCount;
+              return {
+                modelUsed: `${gModel} (bascule)`,
+                text: geminiFallback.text,
+                tokensUsed:
+                  typeof apiTokens === "number" && apiTokens > 0
+                    ? apiTokens
+                    : estimateTokens(`${systemPrompt}\n${userMessage}`, geminiFallback.text),
+                notice:
+                  "Limite quotidienne OpenRouter (429 free-models-per-day) atteinte : bascule automatique sur Gemini.",
+              };
+            }
+          } catch {
+            // Essaie le modèle Gemini suivant
           }
-        } catch {
-          // Ignore si Gemini échoue aussi
         }
 
         const limTxt =
@@ -621,7 +651,7 @@ Framing: ${framing}
 
 Dialogue exchange:
 ${(dialogueEntries as Array<{ speaker: string; text: string }>)
-  ?.map((d) => `- ${d.speaker}: ${d.text}`)
+  ?.map((d) => `- ${d.speaker}:${d.text}`)
   .join("\n")}
 
 Summarize the key insights, points of agreement/tension, and takeaway from this dialogue.`
@@ -631,9 +661,7 @@ Problem statement: ${framing}
 
 Round 1:
 ${(replies1 as Array<{ label: string; text: string }>)
-  ?.map((r) => `- ${r.label}: ${r.text}`)
-  .join("\n")}
-${followUp ? `\nFollow-up:\n${followUp}` : ""}
+  ?.map((r) => `- ${r.label}: ${r.text}`) .join("\n")} ${followUp ? `\nFollow-up:\n${followUp}` : ""}
 ${
   Array.isArray(replies2) && replies2.length > 0
     ? `\nFollow-up responses:\n${(replies2 as Array<{ label: string; text: string }>)

@@ -48,7 +48,9 @@ export async function GET(req: Request) {
 
     if (error) {
       return NextResponse.json(
-        { error: `Lecture Supabase (user_api_keys) impossible : ${error.message}` },
+        {
+          error: `Lecture Supabase (user_api_keys) impossible : ${error.message}`,
+        },
         { status: 500 }
       );
     }
@@ -121,7 +123,7 @@ export async function POST(req: Request) {
       : (existing?.openrouter_key_enc ?? null);
 
     const tokenBudget = hasTokenBudget
-      ? Math.max(1000, Math.round(body.tokenBudget))
+      ? Math.max(0, Math.round(body.tokenBudget))
       : (existing?.token_budget ?? 100000);
     const tokensUsed = hasTokensUsed
       ? Math.max(0, Math.round(body.tokensUsed))
@@ -141,7 +143,9 @@ export async function POST(req: Request) {
 
     if (error) {
       return NextResponse.json(
-        { error: `Enregistrement Supabase (user_api_keys) impossible : ${error.message}` },
+        {
+          error: `Enregistrement Supabase (user_api_keys) impossible : ${error.message}`,
+        },
         { status: 500 }
       );
     }
