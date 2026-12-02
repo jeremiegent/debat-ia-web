@@ -4,23 +4,26 @@ import { decryptSecret, encryptSecret } from "@/lib/crypto";
 
 function getAuthedSupabase(req: Request) {
   const authHeader = req.headers.get("authorization");
-  const token = authHeader?.replace("Bearer ", "");
+  const token = authHeader?.replace(/^Bearer\s+/i, "").trim();
   if (!token) return null;
 
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      global: { headers: { Authorization: `Bearer ${token}` } },
-    }
-  );
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !anonKey) return null;
+
+  return createClient(url, anonKey, {
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  });
 }
 
 export async function GET(req: Request) {
   try {
     const supabase = getAuthedSupabase(req);
     if (!supabase) {
-      return NextResponse.json({ error: "Non authentifié." }, { status: 401 });
+      return NextResponse.json(
+        { error: "Non authentifié ou configuration Supabase manquante." },
+        { status: 401 }
+      );
     }
 
     const {
@@ -29,7 +32,10 @@ export async function GET(req: Request) {
     } = await supabase.auth.getUser();
 
     if (userError || !user) {
-      return NextResponse.json({ error: "Session invalide." }, { status: 401 });
+      return NextResponse.json(
+        { error: userError?.message || "Session invalide." },
+        { status: 401 }
+      );
     }
 
     const { data, error } = await supabase
@@ -42,7 +48,7 @@ export async function GET(req: Request) {
 
     if (error) {
       return NextResponse.json(
-        { error: `Lecture impossible : ${error.message}` },
+        { error: `Lecture Supabase (user_api_keys) impossible : ${error.message}` },
         { status: 500 }
       );
     }
@@ -77,7 +83,10 @@ export async function POST(req: Request) {
   try {
     const supabase = getAuthedSupabase(req);
     if (!supabase) {
-      return NextResponse.json({ error: "Non authentifié." }, { status: 401 });
+      return NextResponse.json(
+        { error: "Non authentifié ou configuration Supabase manquante." },
+        { status: 401 }
+      );
     }
 
     const {
@@ -86,7 +95,10 @@ export async function POST(req: Request) {
     } = await supabase.auth.getUser();
 
     if (userError || !user) {
-      return NextResponse.json({ error: "Session invalide." }, { status: 401 });
+      return NextResponse.json(
+        { error: userError?.message || "Session invalide." },
+        { status: 401 }
+      );
     }
 
     const body = await req.json();
@@ -129,7 +141,7 @@ export async function POST(req: Request) {
 
     if (error) {
       return NextResponse.json(
-        { error: `Enregistrement impossible : ${error.message}` },
+        { error: `Enregistrement Supabase (user_api_keys) impossible : ${error.message}` },
         { status: 500 }
       );
     }
