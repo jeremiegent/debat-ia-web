@@ -67,6 +67,22 @@ export const UI_TEXT: Record<
     loginBtn: string;
     signupBtn: string;
     signupDoneMsg: string;
+    forgotPasswordBtn: string;
+    resetEmailTitle: string;
+    resetEmailSubtitle: string;
+    sendResetEmailBtn: string;
+    cancelResetBtn: string;
+    resetEmailSentMsg: string;
+    resetEmailMissingMsg: string;
+    resetPageTitle: string;
+    resetPageSubtitle: string;
+    newPasswordLabel: string;
+    confirmPasswordLabel: string;
+    updatePasswordBtn: string;
+    passwordUpdatedMsg: string;
+    passwordMismatchErr: string;
+    passwordTooShortErr: string;
+    resetInvalidSessionErr: string;
     errMissingTopic: string;
     errMissingKeys: string;
     errSessionExpired: string;
@@ -172,6 +188,27 @@ export const UI_TEXT: Record<
     loginBtn: "Connexion",
     signupBtn: "Créer un compte",
     signupDoneMsg: "Compte créé. Vérifie ta boîte mail si nécessaire.",
+    forgotPasswordBtn: "Mot de passe oublié ?",
+    resetEmailTitle: "Réinitialiser le mot de passe",
+    resetEmailSubtitle:
+      "Saisis l'adresse e-mail associée à ton compte pour recevoir un lien de réinitialisation.",
+    sendResetEmailBtn: "Envoyer le lien",
+    cancelResetBtn: "Retour à la connexion",
+    resetEmailSentMsg:
+      "Si un compte existe avec cette adresse, un e-mail de réinitialisation vient d'être envoyé.",
+    resetEmailMissingMsg: "Saisis une adresse e-mail valide.",
+    resetPageTitle: "Nouveau mot de passe",
+    resetPageSubtitle:
+      "Choisis un nouveau mot de passe pour ton compte AI Arena.",
+    newPasswordLabel: "Nouveau mot de passe",
+    confirmPasswordLabel: "Confirmer le nouveau mot de passe",
+    updatePasswordBtn: "Mettre à jour le mot de passe",
+    passwordUpdatedMsg:
+      "Mot de passe mis à jour avec succès. Tu peux maintenant retourner à l'arène.",
+    passwordMismatchErr: "Les deux mots de passe ne correspondent pas.",
+    passwordTooShortErr: "Le mot de passe doit contenir au moins 6 caractères.",
+    resetInvalidSessionErr:
+      "Lien de réinitialisation invalide ou expiré. Demande un nouvel e-mail depuis la page de connexion.",
     errMissingTopic: "Saisis un sujet à faire débattre.",
     errMissingKeys:
       "Renseigne et enregistre tes clés Gemini et OpenRouter dans ton Profil (ou consulte l'aide).",
@@ -291,6 +328,26 @@ export const UI_TEXT: Record<
     loginBtn: "Sign in",
     signupBtn: "Create account",
     signupDoneMsg: "Account created. Check your inbox if confirmation is required.",
+    forgotPasswordBtn: "Forgot password?",
+    resetEmailTitle: "Reset password",
+    resetEmailSubtitle:
+      "Enter the email address linked to your account to receive a password reset link.",
+    sendResetEmailBtn: "Send reset link",
+    cancelResetBtn: "Back to sign in",
+    resetEmailSentMsg:
+      "If an account exists for that email, a password reset link has been sent.",
+    resetEmailMissingMsg: "Enter a valid email address.",
+    resetPageTitle: "New password",
+    resetPageSubtitle: "Choose a new password for your AI Arena account.",
+    newPasswordLabel: "New password",
+    confirmPasswordLabel: "Confirm new password",
+    updatePasswordBtn: "Update password",
+    passwordUpdatedMsg:
+      "Password updated successfully. You can now return to the arena.",
+    passwordMismatchErr: "Passwords do not match.",
+    passwordTooShortErr: "Password must be at least 6 characters long.",
+    resetInvalidSessionErr:
+      "Invalid or expired reset link. Request a new email from the sign-in page.",
     errMissingTopic: "Enter a topic to debate.",
     errMissingKeys:
       "Enter and save your Gemini and OpenRouter keys in your Profile (or check the help guide).",
@@ -410,6 +467,26 @@ export const UI_TEXT: Record<
     loginBtn: "Anmelden",
     signupBtn: "Konto erstellen",
     signupDoneMsg: "Konto erstellt. Prüfe ggf. dein Postfach zur Bestätigung.",
+    forgotPasswordBtn: "Passwort vergessen?",
+    resetEmailTitle: "Passwort zurücksetzen",
+    resetEmailSubtitle:
+      "Gib die E-Mail-Adresse deines Kontos ein, um einen Link zum Zurücksetzen zu erhalten.",
+    sendResetEmailBtn: "Link senden",
+    cancelResetBtn: "Zurück zur Anmeldung",
+    resetEmailSentMsg:
+      "Falls ein Konto mit dieser E-Mail existiert, wurde ein Link zum Zurücksetzen gesendet.",
+    resetEmailMissingMsg: "Bitte eine gültige E-Mail-Adresse eingeben.",
+    resetPageTitle: "Neues Passwort",
+    resetPageSubtitle: "Wähle ein neues Passwort für dein AI-Arena-Konto.",
+    newPasswordLabel: "Neues Passwort",
+    confirmPasswordLabel: "Neues Passwort bestätigen",
+    updatePasswordBtn: "Passwort aktualisieren",
+    passwordUpdatedMsg:
+      "Passwort erfolgreich aktualisiert. Du kannst jetzt zur Arena zurückkehren.",
+    passwordMismatchErr: "Die Passwörter stimmen nicht überein.",
+    passwordTooShortErr: "Das Passwort muss mindestens 6 Zeichen lang sein.",
+    resetInvalidSessionErr:
+      "Ungültiger oder abgelaufener Link. Fordere auf der Anmeldeseite einen neuen Link an.",
     errMissingTopic: "Gib ein Debattenthema ein.",
     errMissingKeys:
       "Gib zuerst deine Gemini- und OpenRouter-Keys in deinem Profil ein (siehe Hilfe).",
@@ -529,6 +606,26 @@ export const UI_TEXT: Record<
     loginBtn: "Iniciar sesión",
     signupBtn: "Crear cuenta",
     signupDoneMsg: "Cuenta creada. Revisa tu correo si se requiere confirmación.",
+    forgotPasswordBtn: "¿Olvidaste tu contraseña?",
+    resetEmailTitle: "Restablecer contraseña",
+    resetEmailSubtitle:
+      "Introduce el correo asociado a tu cuenta para recibir un enlace de restablecimiento.",
+    sendResetEmailBtn: "Enviar enlace",
+    cancelResetBtn: "Volver a iniciar sesión",
+    resetEmailSentMsg:
+      "Si existe una cuenta con ese correo, se ha enviado un enlace de restablecimiento.",
+    resetEmailMissingMsg: "Introduce una dirección de correo válida.",
+    resetPageTitle: "Nueva contraseña",
+    resetPageSubtitle: "Elige una nueva contraseña para tu cuenta de AI Arena.",
+    newPasswordLabel: "Nueva contraseña",
+    confirmPasswordLabel: "Confirmar nueva contraseña",
+    updatePasswordBtn: "Actualizar contraseña",
+    passwordUpdatedMsg:
+      "Contraseña actualizada correctamente. Ya puedes volver a la arena.",
+    passwordMismatchErr: "Las contraseñas no coinciden.",
+    passwordTooShortErr: "La contraseña debe tener al menos 6 caracteres.",
+    resetInvalidSessionErr:
+      "Enlace de restablecimiento no válido o caducado. Solicita uno nuevo desde el inicio de sesión.",
     errMissingTopic: "Escribe un tema para debatir.",
     errMissingKeys:
       "Introduce y guarda primero tus claves de Gemini y OpenRouter en tu Perfil (o consulta la ayuda).",

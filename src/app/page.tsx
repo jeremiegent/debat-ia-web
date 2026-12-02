@@ -65,6 +65,9 @@ export default function HomePage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [authMessage, setAuthMessage] = useState<string | null>(null);
+  const [showForgotPassword, setShowForgotPassword] = useState(false);
+  const [resetEmail, setResetEmail] = useState("");
+  const [sendingReset, setSendingReset] = useState(false);
 
   const [geminiKey, setGeminiKey] = useState("");
   const [openrouterKey, setOpenrouterKey] = useState("");
@@ -364,6 +367,37 @@ export default function HomePage() {
     setAuthMessage(null);
     const { error } = await supabase.auth.signUp({ email, password });
     setAuthMessage(error ? error.message : t.signupDoneMsg);
+  }
+
+  function openForgotPasswordForm() {
+    setAuthMessage(null);
+    setResetEmail(email.trim());
+    setShowForgotPassword(true);
+  }
+
+  async function handleSendResetEmail(e: React.FormEvent) {
+    e.preventDefault();
+    setAuthMessage(null);
+
+    const targetEmail = resetEmail.trim();
+    if (!targetEmail) {
+      setAuthMessage(t.resetEmailMissingMsg);
+      return;
+    }
+
+    setSendingReset(true);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(targetEmail, {
+        redirectTo: `${window.location.origin}/reinitialiser-mot-de-passe`,
+      });
+      if (error) {
+        setAuthMessage(error.message);
+      } else {
+        setAuthMessage(t.resetEmailSentMsg);
+      }
+    } finally {
+      setSendingReset(false);
+    }
   }
 
   async function signOut() {
@@ -669,40 +703,91 @@ export default function HomePage() {
           </button>
 
           <div className="border-t border-slate-800 pt-4">
-            <p className="text-xs text-slate-400 mb-3">{t.emailSectionTitle}</p>
-            <form onSubmit={signInWithEmail} className="space-y-3">
-              <input
-                type="email"
-                required
-                placeholder={t.emailPlaceholder}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm"
-              />
-              <input
-                type="password"
-                required
-                placeholder={t.passwordPlaceholder}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm"
-              />
-              <div className="flex gap-2">
-                <button
-                  type="submit"
-                  className="flex-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 py-2 text-sm font-medium cursor-pointer"
-                >
-                  {t.loginBtn}
-                </button>
-                <button
-                  type="button"
-                  onClick={signUpWithEmail}
-                  className="flex-1 rounded-lg bg-slate-800 hover:bg-slate-700 py-2 text-sm font-medium cursor-pointer"
-                >
-                  {t.signupBtn}
-                </button>
-              </div>
-            </form>
+            {!showForgotPassword ? (
+              <>
+                <p className="text-xs text-slate-400 mb-3">{t.emailSectionTitle}</p>
+                <form onSubmit={signInWithEmail} className="space-y-3">
+                  <input
+                    type="email"
+                    required
+                    placeholder={t.emailPlaceholder}
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm"
+                  />
+                  <input
+                    type="password"
+                    required
+                    placeholder={t.passwordPlaceholder}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={openForgotPasswordForm}
+                      className="text-xs text-indigo-400 hover:text-indigo-300 underline cursor-pointer"
+                    >
+                      {t.forgotPasswordBtn}
+                    </button>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      className="flex-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 py-2 text-sm font-medium cursor-pointer"
+                    >
+                      {t.loginBtn}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={signUpWithEmail}
+                      className="flex-1 rounded-lg bg-slate-800 hover:bg-slate-700 py-2 text-sm font-medium cursor-pointer"
+                    >
+                      {t.signupBtn}
+                    </button>
+                  </div>
+                </form>
+              </>
+            ) : (
+              <form onSubmit={handleSendResetEmail} className="space-y-3">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-100">
+                    {t.resetEmailTitle}
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-1">
+                    {t.resetEmailSubtitle}
+                  </p>
+                </div>
+                <input
+                  type="email"
+                  required
+                  placeholder={t.emailPlaceholder}
+                  value={resetEmail}
+                  onChange={(e) => setResetEmail(e.target.value)}
+                  className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm"
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="submit"
+                    disabled={sendingReset}
+                    className="flex-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 py-2 text-sm font-medium cursor-pointer"
+                  >
+                    {t.sendResetEmailBtn}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowForgotPassword(false);
+                      setAuthMessage(null);
+                    }}
+                    className="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-2 text-xs font-medium cursor-pointer"
+                  >
+                    {t.cancelResetBtn}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
 
           {authMessage && (
