@@ -20,6 +20,11 @@ export const FREE_MODEL_CANDIDATES = [
   "openrouter/free",
 ];
 
+function estimateTokens(input: string, output: string): number {
+  const totalChars = (input?.length ?? 0) + (output?.length ?? 0);
+  return Math.max(1, Math.round(totalChars / 4));
+}
+
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   const safeMs = Math.min(120000, Math.max(5000, Number(ms) || 25000));
   return new Promise((resolve, reject) => {
@@ -112,6 +117,7 @@ export async function POST(req: Request) {
       step,
       debateId,
       topic,
+      mode,
       geminiKey,
       openrouterKey,
       participantCount,
@@ -184,7 +190,10 @@ export async function POST(req: Request) {
       );
     }
 
-    const count = Math.min(5, Math.max(2, Number(participantCount) || 2));
+    const isDialogueMode = mode === "dialogue";
+    const count = isDialogueMode
+      ? 2
+      : Math.min(5, Math.max(2, Number(participantCount) || 2));
     const orchTimeout = Number(orchestratorTimeoutMs) || 25000;
     const partTimeout = Number(participantTimeoutMs) || 25000;
     const topicRef = String(topic || payload?.topic || "").trim();
@@ -203,7 +212,9 @@ export async function POST(req: Request) {
 
     const activeParticipants = Array.from({ length: count }, (_, idx) => ({
       id: resolvedModels[idx] || "openrouter/free",
-      label: `Participant ${String.fromCharCode(65 + idx)}`,
+      label: isDialogueMode
+        ? `IA ${idx + 1}`
+        : `Participant ${String.fromCharCode(65 + idx)}`,
       angle: DEFAULT_ANGLES[idx % DEFAULT_ANGLES.length],
     }));
 
@@ -215,7 +226,7 @@ export async function POST(req: Request) {
 
     async function askOrchestrator(
       prompt: string
-    ): Promise<{ text: string; modelUsed: string; notice?: string }> {
+    ): Promise<{ text: string; modelUsed: string; tokensUsed: number; notice?: string }> {
       const geminiModels = [
         "gemini-3.8-flash",
         "gemini-3.8-flash-lite",
@@ -232,7 +243,15 @@ export async function POST(req: Request) {
             `Gemini (${model})`
           );
           if (res.text) {
-            return { text: res.text, modelUsed: model };
+            const apiTokens = res.usageMetadata?.totalTokenCount;
+            return {
+              text: res.text,
+              modelUsed: model,
+              tokensUsed:
+                typeof apiTokens === "number" && apiTokens > 0
+                  ? apiTokens
+                  : estimateTokens(prompt, res.text),
+            };
           }
         } catch (err) {
           if (isRateLimitError(err)) {
@@ -252,9 +271,14 @@ export async function POST(req: Request) {
         );
         const text = fallback.choices[0]?.message?.content;
         if (text) {
+          const apiTokens = fallback.usage?.total_tokens;
           return {
             text,
             modelUsed: fallback.model || "openrouter/free",
+            tokensUsed:
+              typeof apiTokens === "number" && apiTokens > 0
+                ? apiTokens
+                : estimateTokens(prompt, text),
             notice: geminiHitQuota
               ? "Quota/limite Gemini atteinte : bascule de l'orchestrateur sur OpenRouter (openrouter/free)."
               : "Gemini indisponible dans le délai : bascule de l'orchestrateur sur OpenRouter (openrouter/free).",
@@ -262,18 +286,23 @@ export async function POST(req: Request) {
         }
       } catch (err) {
         if (isRateLimitError(err)) {
+          const fallbackTxt =
+            "Limite quotidienne des modèles gratuits OpenRouter atteinte (429 free-models-per-day).";
           return {
-            text: "Limite quotidienne des modèles gratuits OpenRouter atteinte (429 free-models-per-day).",
+            text: fallbackTxt,
             modelUsed: "limite-429",
+            tokensUsed: estimateTokens(prompt, fallbackTxt),
             notice:
               "Limite quotidienne OpenRouter atteinte (429 free-models-per-day). Ajoutez 10 crédits sur https://openrouter.ai/settings/credits pour débloquer 1000 requêtes/jour.",
           };
         }
       }
 
+      const failTxt = "Aucun moteur d'orchestration n'a pu répondre dans le délai imparti.";
       return {
-        text: "Aucun moteur d'orchestration n'a pu répondre dans le délai imparti.",
+        text: failTxt,
         modelUsed: "indisponible",
+        tokensUsed: estimateTokens(prompt, failTxt),
         notice:
           "Orchestration en échec : vérifiez vos quotas/crédits ou augmentez le timeout de l'orchestrateur.",
       };
@@ -284,7 +313,7 @@ export async function POST(req: Request) {
       systemPrompt: string,
       userMessage: string,
       manualMode: boolean
-    ): Promise<{ modelUsed: string; text: string; notice?: string }> {
+    ): Promise<{ modelUsed: string; text: string; tokensUsed: number; notice?: string }> {
       const candidates = manualMode
         ? [preferredModel]
         : preferredModel === "openrouter/free"
@@ -308,7 +337,15 @@ export async function POST(req: Request) {
           );
           const text = completion.choices[0]?.message?.content;
           if (text) {
-            return { modelUsed: completion.model || model, text };
+            const apiTokens = completion.usage?.total_tokens;
+            return {
+              modelUsed: completion.model || model,
+              text,
+              tokensUsed:
+                typeof apiTokens === "number" && apiTokens > 0
+                  ? apiTokens
+                  : estimateTokens(`${systemPrompt}\n${userMessage}`, text),
+            };
           }
         } catch (err) {
           if (isRateLimitError(err)) {
@@ -317,9 +354,11 @@ export async function POST(req: Request) {
           if (manualMode) {
             const msg =
               err instanceof Error ? err.message : "Erreur d'appel au modèle";
+            const errText = `[${model}] ${msg}`;
             return {
               modelUsed: model,
-              text: `[${model}] ${msg}`,
+              text: errText,
+              tokensUsed: estimateTokens(`${systemPrompt}\n${userMessage}`, errText),
               notice: isRateLimitError(err)
                 ? `Limite quotidienne OpenRouter atteinte (429 free-models-per-day) pour ${model}. Ajoutez 10 crédits sur https://openrouter.ai/settings/credits pour débloquer 1000 requêtes/jour.`
                 : undefined,
@@ -339,9 +378,14 @@ export async function POST(req: Request) {
             "Secours Gemini"
           );
           if (geminiFallback.text) {
+            const apiTokens = geminiFallback.usageMetadata?.totalTokenCount;
             return {
               modelUsed: "gemini-3.8-flash-lite (bascule)",
               text: geminiFallback.text,
+              tokensUsed:
+                typeof apiTokens === "number" && apiTokens > 0
+                  ? apiTokens
+                  : estimateTokens(`${systemPrompt}\n${userMessage}`, geminiFallback.text),
               notice:
                 "Limite quotidienne OpenRouter (429 free-models-per-day) atteinte : bascule automatique sur Gemini.",
             };
@@ -350,17 +394,22 @@ export async function POST(req: Request) {
           // Ignore si Gemini échoue aussi
         }
 
+        const limTxt =
+          "Limite quotidienne des modèles gratuits OpenRouter atteinte (429 free-models-per-day).";
         return {
           modelUsed: preferredModel || "limite-429",
-          text: "Limite quotidienne des modèles gratuits OpenRouter atteinte (429 free-models-per-day).",
+          text: limTxt,
+          tokensUsed: estimateTokens(`${systemPrompt}\n${userMessage}`, limTxt),
           notice:
             "Limite quotidienne OpenRouter atteinte (429 free-models-per-day). Ajoutez 10 crédits sur https://openrouter.ai/settings/credits pour débloquer 1000 requêtes/jour.",
         };
       }
 
+      const noReplyTxt = "Aucun modèle gratuit n'a répondu dans le délai imparti.";
       return {
         modelUsed: preferredModel || "indisponible",
-        text: "Aucun modèle gratuit n'a répondu dans le délai imparti.",
+        text: noReplyTxt,
+        tokensUsed: estimateTokens(`${systemPrompt}\n${userMessage}`, noReplyTxt),
       };
     }
 
@@ -385,7 +434,12 @@ export async function POST(req: Request) {
 
     if (step === "framing") {
       const orchRes = await askOrchestrator(
-        `${langRule}
+        isDialogueMode
+          ? `${langRule}
+User topic / theme: "${topicRef}"
+You are a dialogue orchestrator setting up a dynamic exchange between 2 distinct AI models.
+Introduce the theme concisely (max 3 short sentences) to launch their conversation.`
+          : `${langRule}
 User topic / idea: "${topicRef}"
 You are a rigorous philosophical and scientific debate orchestrator.
 Formulate a clear, sharp problem statement (max 4 lines) opening a multi-perspective debate with ${count} participants.`
@@ -399,7 +453,43 @@ Formulate a clear, sharp problem statement (max 4 lines) opening a multi-perspec
       });
       return NextResponse.json({
         framing: orchRes.text,
+        tokensUsed: orchRes.tokensUsed,
         notice: orchRes.notice,
+      });
+    }
+
+    if (step === "dialogue_reply") {
+      const { participantIndex, framing, transcript } = payload;
+      const idx = Number(participantIndex) === 1 ? 1 : 0;
+      const p = activeParticipants[idx];
+      const historyStr = Array.isArray(transcript)
+        ? (transcript as Array<{ speaker: string; text: string }>)
+            .map((tItem) => `${tItem.speaker}: ${tItem.text}`)
+            .join("\n")
+        : "";
+
+      const sys = `${langRule}
+You are ${p.label} in a live AI dialogue. ${p.angle}
+STRICT CONSTRAINT: Reply in AT MOST 2 SHORT SENTENCES. Direct, incisive, conversational, no bullet points or preambles.`;
+
+      const msg = `Theme: "${topicRef}"\nFraming: ${framing}\nConversation so far:\n${historyStr || "(Opening reply)"}\nYour reply (strictly max 2 short sentences):`;
+      const reply = await askParticipant(p.id, sys, msg, isManual);
+
+      await supabase.from("debate_messages").insert({
+        debate_id: debateId,
+        round_number: 1,
+        speaker_role: `participant_${idx + 1}`,
+        model_used: reply.modelUsed,
+        content: reply.text,
+      });
+
+      return NextResponse.json({
+        index: idx,
+        label: p.label,
+        modelUsed: reply.modelUsed,
+        text: reply.text,
+        tokensUsed: reply.tokensUsed,
+        notice: reply.notice,
       });
     }
 
@@ -429,6 +519,7 @@ Be concise (max 140 words), sharp, with no introductory filler.`;
         label: p.label,
         modelUsed: reply.modelUsed,
         text: reply.text,
+        tokensUsed: reply.tokensUsed,
         notice: reply.notice,
       });
     }
@@ -460,6 +551,7 @@ Analyze convergences, tensions, and blind spots across these arguments, then ask
 
       return NextResponse.json({
         followUp: orchRes.text,
+        tokensUsed: orchRes.tokensUsed,
         notice: orchRes.notice,
       });
     }
@@ -486,38 +578,48 @@ Respond rigorously to the follow-up question and competing viewpoints (max 140 w
         label: p.label,
         modelUsed: reply.modelUsed,
         text: reply.text,
+        tokensUsed: reply.tokensUsed,
         notice: reply.notice,
       });
     }
 
     if (step === "summary") {
-      const { framing, replies1, followUp, replies2 } = payload;
-      const r1Text = (replies1 as Array<{ label: string; text: string }>)
-        .map((r) => `- ${r.label}: ${r.text}`)
-        .join("\n");
-      const r2Text = (replies2 as Array<{ label: string; text: string }>)
-        .map((r) => `- ${r.label}: ${r.text}`)
-        .join("\n");
+      const { framing, replies1, followUp, replies2, dialogueEntries } = payload;
 
-      const orchRes = await askOrchestrator(
-        `${langRule}
+      const orchPrompt = isDialogueMode
+        ? `${langRule}
+Theme: "${topicRef}"
+Framing: ${framing}
+
+Dialogue exchange:
+${(dialogueEntries as Array<{ speaker: string; text: string }>)
+  ?.map((d) => `- ${d.speaker}: ${d.text}`)
+  .join("\n")}
+
+Summarize the key insights, points of agreement/tension, and takeaway from this dialogue.`
+        : `${langRule}
 User topic: "${topicRef}"
 Problem statement: ${framing}
 
 Round 1:
-${r1Text}
-
-Follow-up:
-${followUp}
-
-Round 2:
-${r2Text}
+${(replies1 as Array<{ label: string; text: string }>)
+  ?.map((r) => `- ${r.label}: ${r.text}`)
+  .join("\n")}
+${followUp ? `\nFollow-up:\n${followUp}` : ""}
+${
+  Array.isArray(replies2) && replies2.length > 0
+    ? `\nFollow-up responses:\n${(replies2 as Array<{ label: string; text: string }>)
+        .map((r) => `- ${r.label}: ${r.text}`)
+        .join("\n")}`
+    : ""
+}
 
 Write a structured 3-part report:
 1. Mapping of positions and approaches defended
 2. Key points of friction and argumentative limits
-3. State of consensus and avenues for further philosophical or scientific inquiry.`
-      );
+3. State of consensus and avenues for further philosophical or scientific inquiry.`;
+
+      const orchRes = await askOrchestrator(orchPrompt);
 
       await supabase
         .from("debates")
@@ -526,6 +628,7 @@ Write a structured 3-part report:
 
       return NextResponse.json({
         summary: orchRes.text,
+        tokensUsed: orchRes.tokensUsed,
         notice: orchRes.notice,
       });
     }

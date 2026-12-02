@@ -28,8 +28,20 @@ interface ParticipantCard {
   label: string;
   modelUsed: string;
   turn1: string | null;
+  turn1Tokens: number | null;
   turn2: string | null;
+  turn2Tokens: number | null;
   loading: boolean;
+}
+
+interface DialogueEntry {
+  id: string;
+  round: number;
+  participantIndex: number;
+  speaker: string;
+  modelUsed: string;
+  text: string;
+  tokensUsed: number;
 }
 
 interface StoredMessage {
@@ -56,7 +68,14 @@ export default function HomePage() {
   const [geminiKey, setGeminiKey] = useState("");
   const [openrouterKey, setOpenrouterKey] = useState("");
 
+  const [tokenBudget, setTokenBudget] = useState<number>(100000);
+  const [tokensUsed, setTokensUsed] = useState<number>(0);
+
+  const [mode, setMode] = useState<"debate" | "dialogue">("debate");
   const [participantCount, setParticipantCount] = useState<number>(3);
+  const [challengeCount, setChallengeCount] = useState<number>(1);
+  const [dialogueTurns, setDialogueTurns] = useState<number>(2);
+
   const [modelSelectionMode, setModelSelectionMode] = useState<"auto" | "manual">("auto");
   const [selectedModels, setSelectedModels] = useState<string[]>([
     FREE_MODELS[0],
@@ -71,15 +90,18 @@ export default function HomePage() {
   const [topic, setTopic] = useState("");
   const [running, setRunning] = useState(false);
   const [progressLabel, setProgressLabel] = useState<string | null>(null);
-  const [stepIndex, setStepIndex] = useState<number>(0);
   const [engineNotice, setEngineNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [activeDebateId, setActiveDebateId] = useState<string | null>(null);
   const [framing, setFraming] = useState<string | null>(null);
+  const [framingTokens, setFramingTokens] = useState<number | null>(null);
   const [participants, setParticipants] = useState<ParticipantCard[]>([]);
+  const [dialogueEntries, setDialogueEntries] = useState<DialogueEntry[]>([]);
   const [followUp, setFollowUp] = useState<string | null>(null);
+  const [followUpTokens, setFollowUpTokens] = useState<number | null>(null);
   const [summary, setSummary] = useState<string | null>(null);
+  const [summaryTokens, setSummaryTokens] = useState<number | null>(null);
 
   const [history, setHistory] = useState<DebateRecord[]>([]);
 
@@ -90,6 +112,15 @@ export default function HomePage() {
     }
     setGeminiKey(localStorage.getItem("debat_gemini_key") || "");
     setOpenrouterKey(localStorage.getItem("debat_openrouter_key") || "");
+
+    const savedBudget = Number(localStorage.getItem("debat_token_budget"));
+    if (!Number.isNaN(savedBudget) && savedBudget > 0) {
+      setTokenBudget(savedBudget);
+    }
+    const savedUsed = Number(localStorage.getItem("debat_tokens_used"));
+    if (!Number.isNaN(savedUsed) && savedUsed >= 0) {
+      setTokensUsed(savedUsed);
+    }
 
     supabase.auth.getUser().then(({ data }) => {
       setUser(data.user ?? null);
@@ -106,6 +137,15 @@ export default function HomePage() {
       listener.subscription.unsubscribe();
     };
   }, []);
+
+  function addTokens(n: number | undefined) {
+    if (!n || n <= 0) return;
+    setTokensUsed((prev) => {
+      const next = prev + n;
+      localStorage.setItem("debat_tokens_used", String(next));
+      return next;
+    });
+  }
 
   function handleLangChange(nextLang: UiLang) {
     setUiLang(nextLang);
@@ -129,7 +169,7 @@ export default function HomePage() {
     setErrorMsg(null);
     setEngineNotice(null);
     setProgressLabel(null);
-    setStepIndex(0);
+    setDialogueEntries([]);
 
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token;
@@ -163,8 +203,11 @@ export default function HomePage() {
       setActiveDebateId(item.id);
       setTopic(item.topic);
       setFraming(orchMsgs[0]?.content ?? null);
+      setFramingTokens(null);
       setFollowUp(orchMsgs[1]?.content ?? null);
+      setFollowUpTokens(null);
       setSummary(item.consensus_summary ?? null);
+      setSummaryTokens(null);
 
       const map = new Map<number, ParticipantCard>();
       for (const m of msgs) {
@@ -176,7 +219,9 @@ export default function HomePage() {
             label: `Participant ${String.fromCharCode(65 + idx)}`,
             modelUsed: m.model_used,
             turn1: null,
+            turn1Tokens: null,
             turn2: null,
+            turn2Tokens: null,
             loading: false,
           };
           existing.modelUsed = m.model_used;
@@ -225,6 +270,7 @@ export default function HomePage() {
         setActiveDebateId(null);
         setFraming(null);
         setParticipants([]);
+        setDialogueEntries([]);
         setFollowUp(null);
         setSummary(null);
         setTopic("");
@@ -232,12 +278,6 @@ export default function HomePage() {
     } catch {
       setErrorMsg("Erreur réseau lors de la suppression.");
     }
-  }
-
-  function saveKeys() {
-    localStorage.setItem("debat_gemini_key", geminiKey.trim());
-    localStorage.setItem("debat_openrouter_key", openrouterKey.trim());
-    setAuthMessage(t.keysSavedMsg);
   }
 
   async function signInWithGoogle() {
@@ -266,6 +306,7 @@ export default function HomePage() {
     await supabase.auth.signOut();
     setFraming(null);
     setParticipants([]);
+    setDialogueEntries([]);
     setFollowUp(null);
     setSummary(null);
     setActiveDebateId(null);
@@ -285,11 +326,15 @@ export default function HomePage() {
       body: JSON.stringify({
         step,
         topic: topic.trim(),
+        mode,
         geminiKey: geminiKey.trim(),
         openrouterKey: openrouterKey.trim(),
-        participantCount,
+        participantCount: mode === "dialogue" ? 2 : participantCount,
         modelSelectionMode,
-        selectedModels: selectedModels.slice(0, participantCount),
+        selectedModels: selectedModels.slice(
+          0,
+          mode === "dialogue" ? 2 : participantCount
+        ),
         orchestratorTimeoutMs,
         participantTimeoutMs,
         ...extra,
@@ -302,6 +347,9 @@ export default function HomePage() {
     if (data.notice) {
       setEngineNotice(data.notice);
     }
+    if (typeof data.tokensUsed === "number") {
+      addTokens(data.tokensUsed);
+    }
     return data;
   }
 
@@ -310,10 +358,14 @@ export default function HomePage() {
     setErrorMsg(null);
     setEngineNotice(null);
     setFraming(null);
+    setFramingTokens(null);
     setFollowUp(null);
+    setFollowUpTokens(null);
     setSummary(null);
+    setSummaryTokens(null);
+    setDialogueEntries([]);
+    setParticipants([]);
     setActiveDebateId(null);
-    setStepIndex(0);
 
     if (!topic.trim()) {
       setErrorMsg(t.errMissingTopic);
@@ -331,112 +383,168 @@ export default function HomePage() {
       return;
     }
 
-    const initialCards: ParticipantCard[] = Array.from(
-      { length: participantCount },
-      (_, idx) => ({
-        index: idx,
-        label: `Participant ${String.fromCharCode(65 + idx)}`,
-        modelUsed:
-          modelSelectionMode === "manual" ? selectedModels[idx] : "auto...",
-        turn1: null,
-        turn2: null,
-        loading: true,
-      })
-    );
-    setParticipants(initialCards);
-
     setRunning(true);
     try {
-      setStepIndex(1);
-      setProgressLabel(t.step1);
+      setProgressLabel("1 — Cadrage...");
       const { debateId } = await callStep(accessToken, "create", {});
       setActiveDebateId(debateId);
 
       const framingRes = await callStep(accessToken, "framing", { debateId });
       const framingText: string = framingRes.framing;
       setFraming(framingText);
+      setFramingTokens(framingRes.tokensUsed ?? null);
       loadHistory();
 
-      setStepIndex(2);
-      setProgressLabel(t.step2(participantCount));
-      setParticipants((prev) => prev.map((c) => ({ ...c, loading: true })));
+      if (mode === "dialogue") {
+        const collected: DialogueEntry[] = [];
+        for (let round = 1; round <= dialogueTurns; round++) {
+          for (let pIdx = 0; pIdx < 2; pIdx++) {
+            const speakerName = `IA ${pIdx + 1}`;
+            setProgressLabel(t.dialogueTurnLabel(round, speakerName));
+            const replyRes = await callStep(accessToken, "dialogue_reply", {
+              debateId,
+              payload: {
+                participantIndex: pIdx,
+                framing: framingText,
+                transcript: collected.map((c) => ({
+                  speaker: `${c.speaker} (${c.modelUsed})`,
+                  text: c.text,
+                })),
+              },
+            });
+            const entry: DialogueEntry = {
+              id: `${round}-${pIdx}`,
+              round,
+              participantIndex: pIdx,
+              speaker: replyRes.label || speakerName,
+              modelUsed: replyRes.modelUsed,
+              text: replyRes.text,
+              tokensUsed: replyRes.tokensUsed ?? 0,
+            };
+            collected.push(entry);
+            setDialogueEntries([...collected]);
+          }
+        }
 
-      const turn1Results = await Promise.all(
-        initialCards.map(async (card) => {
-          const res = await callStep(accessToken, "participant_turn1", {
+        setProgressLabel("Synthèse...");
+        const sumRes = await callStep(accessToken, "summary", {
+          debateId,
+          payload: {
+            framing: framingText,
+            dialogueEntries: collected.map((c) => ({
+              speaker: `${c.speaker} (${c.modelUsed})`,
+              text: c.text,
+            })),
+          },
+        });
+        setSummary(sumRes.summary);
+        setSummaryTokens(sumRes.tokensUsed ?? null);
+      } else {
+        const initialCards: ParticipantCard[] = Array.from(
+          { length: participantCount },
+          (_, idx) => ({
+            index: idx,
+            label: `Participant ${String.fromCharCode(65 + idx)}`,
+            modelUsed:
+              modelSelectionMode === "manual" ? selectedModels[idx] : "auto...",
+            turn1: null,
+            turn1Tokens: null,
+            turn2: null,
+            turn2Tokens: null,
+            loading: true,
+          })
+        );
+        setParticipants(initialCards);
+
+        setProgressLabel(t.turn1Label);
+        const turn1Results = await Promise.all(
+          initialCards.map(async (card) => {
+            const res = await callStep(accessToken, "participant_turn1", {
+              debateId,
+              payload: { participantIndex: card.index, framing: framingText },
+            });
+            setParticipants((prev) =>
+              prev.map((c) =>
+                c.index === card.index
+                  ? {
+                      ...c,
+                      label: res.label,
+                      modelUsed: res.modelUsed,
+                      turn1: res.text,
+                      turn1Tokens: res.tokensUsed ?? null,
+                      loading: false,
+                    }
+                  : c
+              )
+            );
+            return {
+              index: card.index,
+              label: res.label,
+              text: res.text as string,
+            };
+          })
+        );
+
+        let lastFollowUp: string | null = null;
+        let lastTurn2: Array<{ label: string; text: string }> = [];
+
+        if (challengeCount >= 1) {
+          setProgressLabel(t.followUpTitle);
+          const followRes = await callStep(accessToken, "followup", {
             debateId,
-            payload: { participantIndex: card.index, framing: framingText },
+            payload: { framing: framingText, replies1: turn1Results },
           });
-          setParticipants((prev) =>
-            prev.map((c) =>
-              c.index === card.index
-                ? {
-                    ...c,
-                    label: res.label,
-                    modelUsed: res.modelUsed,
-                    turn1: res.text,
-                    loading: false,
-                  }
-                : c
-            )
+          lastFollowUp = followRes.followUp;
+          setFollowUp(lastFollowUp);
+          setFollowUpTokens(followRes.tokensUsed ?? null);
+
+          setProgressLabel(t.turn2Label);
+          setParticipants((prev) => prev.map((c) => ({ ...c, loading: true })));
+
+          lastTurn2 = await Promise.all(
+            turn1Results.map(async (r1) => {
+              const res = await callStep(accessToken, "participant_turn2", {
+                debateId,
+                payload: {
+                  participantIndex: r1.index,
+                  framing: framingText,
+                  reply1Text: r1.text,
+                  followUp: lastFollowUp,
+                },
+              });
+              setParticipants((prev) =>
+                prev.map((c) =>
+                  c.index === r1.index
+                    ? {
+                        ...c,
+                        modelUsed: res.modelUsed,
+                        turn2: res.text,
+                        turn2Tokens: res.tokensUsed ?? null,
+                        loading: false,
+                      }
+                    : c
+                )
+              );
+              return { label: r1.label, text: res.text as string };
+            })
           );
-          return { index: card.index, label: res.label, text: res.text as string };
-        })
-      );
+        }
 
-      setStepIndex(3);
-      setProgressLabel(t.step3);
-      const followRes = await callStep(accessToken, "followup", {
-        debateId,
-        payload: { framing: framingText, replies1: turn1Results },
-      });
-      const followUpText: string = followRes.followUp;
-      setFollowUp(followUpText);
+        setProgressLabel(t.summaryTitle);
+        const sumRes = await callStep(accessToken, "summary", {
+          debateId,
+          payload: {
+            framing: framingText,
+            replies1: turn1Results,
+            followUp: lastFollowUp,
+            replies2: lastTurn2,
+          },
+        });
+        setSummary(sumRes.summary);
+        setSummaryTokens(sumRes.tokensUsed ?? null);
+      }
 
-      setStepIndex(4);
-      setProgressLabel(t.step4(participantCount));
-      setParticipants((prev) => prev.map((c) => ({ ...c, loading: true })));
-
-      const turn2Results = await Promise.all(
-        turn1Results.map(async (r1) => {
-          const res = await callStep(accessToken, "participant_turn2", {
-            debateId,
-            payload: {
-              participantIndex: r1.index,
-              framing: framingText,
-              reply1Text: r1.text,
-              followUp: followUpText,
-            },
-          });
-          setParticipants((prev) =>
-            prev.map((c) =>
-              c.index === r1.index
-                ? {
-                    ...c,
-                    modelUsed: res.modelUsed,
-                    turn2: res.text,
-                    loading: false,
-                  }
-                : c
-            )
-          );
-          return { label: r1.label, text: res.text as string };
-        })
-      );
-
-      setStepIndex(5);
-      setProgressLabel(t.step5);
-      const sumRes = await callStep(accessToken, "summary", {
-        debateId,
-        payload: {
-          framing: framingText,
-          replies1: turn1Results,
-          followUp: followUpText,
-          replies2: turn2Results,
-        },
-      });
-      setSummary(sumRes.summary);
-      setProgressLabel(t.doneMsg);
+      setProgressLabel(null);
       loadHistory();
     } catch (err: unknown) {
       setParticipants((prev) => prev.map((c) => ({ ...c, loading: false })));
@@ -445,6 +553,8 @@ export default function HomePage() {
       setRunning(false);
     }
   }
+
+  const tokensRemaining = Math.max(0, tokenBudget - tokensUsed);
 
   const langSwitcher = (
     <div className="flex items-center gap-2">
@@ -550,7 +660,22 @@ export default function HomePage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
+            <div className="rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-slate-300">
+              {t.tokensRemainingLabel}:{" "}
+              <strong className="text-emerald-400">
+                {tokensRemaining.toLocaleString()}
+              </strong>{" "}
+              <span className="text-slate-500">
+                ({tokensUsed.toLocaleString()} {t.tokensUsedLabel.toLowerCase()})
+              </span>
+            </div>
             {langSwitcher}
+            <Link
+              href="/profil"
+              className="rounded-lg border border-indigo-700/60 bg-indigo-950/40 px-3.5 py-1.5 text-sm text-indigo-300 hover:bg-indigo-900/50 transition"
+            >
+              {t.profileLink}
+            </Link>
             <button
               onClick={signOut}
               className="rounded-lg border border-slate-700 px-3.5 py-1.5 text-sm text-slate-300 hover:bg-slate-900 cursor-pointer"
@@ -562,50 +687,6 @@ export default function HomePage() {
 
         <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="space-y-6">
-            <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="font-medium text-base">{t.apiKeysTitle}</h2>
-                <Link
-                  href="/guide-cles"
-                  className="text-xs text-indigo-400 hover:text-indigo-300 underline"
-                >
-                  {t.guideShortLink}
-                </Link>
-              </div>
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">
-                  {t.geminiKeyLabel}
-                </label>
-                <input
-                  type="password"
-                  value={geminiKey}
-                  onChange={(e) => setGeminiKey(e.target.value)}
-                  placeholder="AIza..."
-                  className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">
-                  {t.openrouterKeyLabel}
-                </label>
-                <input
-                  type="password"
-                  value={openrouterKey}
-                  onChange={(e) => setOpenrouterKey(e.target.value)}
-                  placeholder="sk-or-v1-..."
-                  className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={saveKeys}
-                className="w-full rounded-lg bg-slate-800 hover:bg-slate-700 py-2 text-sm font-medium cursor-pointer"
-              >
-                {t.saveKeysBtn}
-              </button>
-              {authMessage && <p className="text-xs text-emerald-400">{authMessage}</p>}
-            </div>
-
             <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-3">
               <h2 className="font-medium text-base">{t.historyTitle}</h2>
               {history.length === 0 ? (
@@ -639,8 +720,8 @@ export default function HomePage() {
                           type="button"
                           onClick={() => deleteDebate(item.id)}
                           disabled={running}
-                          title="Supprimer ce débat"
-                          aria-label="Supprimer ce débat"
+                          title={t.deleteDebateTitle}
+                          aria-label={t.deleteDebateTitle}
                           className="shrink-0 rounded px-2 py-1 text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 disabled:opacity-40 transition cursor-pointer"
                         >
                           ✕
@@ -661,21 +742,18 @@ export default function HomePage() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="font-medium text-base">{t.newTopicTitle}</h2>
                 <div className="flex items-center gap-2">
-                  <label htmlFor="participantCount" className="text-xs text-slate-400">
-                    {t.participantsLabel}
+                  <label htmlFor="modeSelect" className="text-xs text-slate-400">
+                    {t.modeLabel}
                   </label>
                   <select
-                    id="participantCount"
-                    value={participantCount}
-                    onChange={(e) => setParticipantCount(Number(e.target.value))}
+                    id="modeSelect"
+                    value={mode}
+                    onChange={(e) => setMode(e.target.value as "debate" | "dialogue")}
                     disabled={running}
                     className="rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1 text-xs text-slate-100"
                   >
-                    {[2, 3, 4, 5].map((n) => (
-                      <option key={n} value={n}>
-                        {t.participantsOption(n)}
-                      </option>
-                    ))}
+                    <option value="debate">{t.modeDebate}</option>
+                    <option value="dialogue">{t.modeDialogue}</option>
                   </select>
                 </div>
               </div>
@@ -687,6 +765,76 @@ export default function HomePage() {
                 placeholder={t.topicPlaceholder}
                 className="w-full rounded-lg bg-slate-950 border border-slate-800 p-3 text-sm"
               />
+
+              {mode === "debate" ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="participantCount"
+                      className="block text-xs text-slate-400 mb-1"
+                    >
+                      {t.participantsLabel}
+                    </label>
+                    <select
+                      id="participantCount"
+                      value={participantCount}
+                      onChange={(e) => setParticipantCount(Number(e.target.value))}
+                      disabled={running}
+                      className="w-full rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
+                    >
+                      {[2, 3, 4, 5].map((n) => (
+                        <option key={n} value={n}>
+                          {t.participantsOption(n)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="challengeCount"
+                      className="block text-xs text-slate-400 mb-1"
+                    >
+                      {t.challengesLabel}
+                    </label>
+                    <select
+                      id="challengeCount"
+                      value={challengeCount}
+                      onChange={(e) => setChallengeCount(Number(e.target.value))}
+                      disabled={running}
+                      className="w-full rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
+                    >
+                      {[0, 1, 2].map((n) => (
+                        <option key={n} value={n}>
+                          {t.challengesOption(n)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <label
+                    htmlFor="dialogueTurns"
+                    className="block text-xs text-slate-400 mb-1"
+                  >
+                    {t.dialogueTurnsLabel}
+                  </label>
+                  <select
+                    id="dialogueTurns"
+                    value={dialogueTurns}
+                    onChange={(e) => setDialogueTurns(Number(e.target.value))}
+                    disabled={running}
+                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
+                  >
+                    {[2, 3, 4, 5].map((n) => (
+                      <option key={n} value={n}>
+                        {t.dialogueTurnsOption(n)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                 <div>
@@ -751,54 +899,49 @@ export default function HomePage() {
 
                 {modelSelectionMode === "manual" && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                    {Array.from({ length: participantCount }, (_, idx) => {
-                      const label = `LLM #${idx + 1}`;
-                      return (
-                        <div key={idx}>
-                          <label className="block text-[11px] text-slate-400 mb-1">
-                            {t.participantModelLabel(label)}
-                          </label>
-                          <select
-                            value={selectedModels[idx] || FREE_MODELS[0]}
-                            onChange={(e) => updateParticipantModel(idx, e.target.value)}
-                            disabled={running}
-                            className="w-full rounded-lg bg-slate-950 border border-slate-800 px-2.5 py-1.5 text-xs text-slate-100"
-                          >
-                            {FREE_MODELS.map((m) => (
-                              <option key={m} value={m}>
-                                {m}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      );
-                    })}
+                    {Array.from(
+                      { length: mode === "dialogue" ? 2 : participantCount },
+                      (_, idx) => {
+                        const label = `LLM #${idx + 1}`;
+                        return (
+                          <div key={idx}>
+                            <label className="block text-[11px] text-slate-400 mb-1">
+                              {t.participantModelLabel(label)}
+                            </label>
+                            <select
+                              value={selectedModels[idx] || FREE_MODELS[0]}
+                              onChange={(e) =>
+                                updateParticipantModel(idx, e.target.value)
+                              }
+                              disabled={running}
+                              className="w-full rounded-lg bg-slate-950 border border-slate-800 px-2.5 py-1.5 text-xs text-slate-100"
+                            >
+                              {FREE_MODELS.map((m) => (
+                                <option key={m} value={m}>
+                                  {m}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        );
+                      }
+                    )}
                   </div>
                 )}
               </div>
 
-              <button
-                type="submit"
-                disabled={running}
-                className="rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-5 py-2.5 text-sm font-medium cursor-pointer"
-              >
-                {running ? t.runningBtn : t.launchBtn}
-              </button>
-
-              {(running || progressLabel) && (
-                <div className="space-y-2 pt-1">
-                  <div className="flex items-center justify-between text-xs text-indigo-300">
-                    <span>{progressLabel}</span>
-                    <span>{Math.round((stepIndex / 5) * 100)}%</span>
-                  </div>
-                  <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
-                    <div
-                      className="h-full bg-indigo-500 transition-all duration-300"
-                      style={{ width: `${(stepIndex / 5) * 100}%` }}
-                    />
-                  </div>
-                </div>
-              )}
+              <div className="flex items-center justify-between gap-4">
+                <button
+                  type="submit"
+                  disabled={running}
+                  className="rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-5 py-2.5 text-sm font-medium cursor-pointer"
+                >
+                  {running ? t.runningBtn : t.launchBtn}
+                </button>
+                {progressLabel && (
+                  <span className="text-xs text-indigo-300">{progressLabel}</span>
+                )}
+              </div>
 
               {engineNotice && (
                 <div className="rounded-xl border border-amber-700/60 bg-amber-950/30 p-3.5 text-xs text-amber-200 space-y-1">
@@ -818,10 +961,38 @@ export default function HomePage() {
 
             {framing && (
               <div className="rounded-xl border border-indigo-900/60 bg-slate-900 p-5 space-y-2">
-                <h3 className="text-xs uppercase tracking-wider text-indigo-400 font-semibold">
-                  {t.framingTitle}
-                </h3>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs uppercase tracking-wider text-indigo-400 font-semibold">
+                    {t.framingTitle}
+                  </h3>
+                  {framingTokens !== null && (
+                    <span className="text-[11px] text-slate-400">
+                      {t.tokensCallBadge(framingTokens)}
+                    </span>
+                  )}
+                </div>
                 <p className="text-sm whitespace-pre-line">{framing}</p>
+              </div>
+            )}
+
+            {dialogueEntries.length > 0 && (
+              <div className="space-y-3">
+                {dialogueEntries.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="rounded-xl border border-slate-800 bg-slate-900 p-4 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-emerald-400 break-all">
+                        {t.dialogueTurnLabel(entry.round, entry.modelUsed)}
+                      </span>
+                      <span className="text-[11px] text-slate-400 shrink-0">
+                        {t.tokensCallBadge(entry.tokensUsed)}
+                      </span>
+                    </div>
+                    <p className="text-sm whitespace-pre-line">{entry.text}</p>
+                  </div>
+                ))}
               </div>
             )}
 
@@ -853,9 +1024,14 @@ export default function HomePage() {
 
                       {card.turn1 ? (
                         <div className="space-y-1">
-                          <p className="text-[11px] uppercase tracking-wider text-slate-400">
-                            {t.turn1Label}
-                          </p>
+                          <div className="flex items-center justify-between text-[11px] uppercase tracking-wider text-slate-400">
+                            <span>{t.turn1Label}</span>
+                            {card.turn1Tokens !== null && (
+                              <span className="normal-case">
+                                {t.tokensCallBadge(card.turn1Tokens)}
+                              </span>
+                            )}
+                          </div>
                           <p className="text-sm whitespace-pre-line">{card.turn1}</p>
                         </div>
                       ) : (
@@ -864,9 +1040,14 @@ export default function HomePage() {
 
                       {card.turn2 && (
                         <div className="border-t border-slate-800 pt-2.5 space-y-1">
-                          <p className="text-[11px] uppercase tracking-wider text-amber-300/90">
-                            {t.turn2Label}
-                          </p>
+                          <div className="flex items-center justify-between text-[11px] uppercase tracking-wider text-amber-300/90">
+                            <span>{t.turn2Label}</span>
+                            {card.turn2Tokens !== null && (
+                              <span className="normal-case">
+                                {t.tokensCallBadge(card.turn2Tokens)}
+                              </span>
+                            )}
+                          </div>
                           <p className="text-sm whitespace-pre-line">{card.turn2}</p>
                         </div>
                       )}
@@ -878,18 +1059,32 @@ export default function HomePage() {
 
             {followUp && (
               <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-2">
-                <h3 className="text-xs uppercase tracking-wider text-amber-300 font-semibold">
-                  {t.followUpTitle}
-                </h3>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs uppercase tracking-wider text-amber-300 font-semibold">
+                    {t.followUpTitle}
+                  </h3>
+                  {followUpTokens !== null && (
+                    <span className="text-[11px] text-slate-400">
+                      {t.tokensCallBadge(followUpTokens)}
+                    </span>
+                  )}
+                </div>
                 <p className="text-sm whitespace-pre-line">{followUp}</p>
               </div>
             )}
 
             {summary && (
               <div className="rounded-xl border border-emerald-900/60 bg-slate-900 p-5 space-y-2">
-                <h3 className="text-xs uppercase tracking-wider text-emerald-400 font-semibold">
-                  {t.summaryTitle}
-                </h3>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs uppercase tracking-wider text-emerald-400 font-semibold">
+                    {t.summaryTitle}
+                  </h3>
+                  {summaryTokens !== null && (
+                    <span className="text-[11px] text-slate-400">
+                      {t.tokensCallBadge(summaryTokens)}
+                    </span>
+                  )}
+                </div>
                 <p className="text-sm whitespace-pre-line">{summary}</p>
               </div>
             )}
