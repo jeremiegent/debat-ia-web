@@ -376,10 +376,10 @@ export default function ProfilPage() {
             <input
               id="tokenBudgetInput"
               type="number"
-              min={1000}
-              step={5000}
+              min={0}
+              step={10000}
               value={tokenBudget}
-              onChange={(e) => setTokenBudget(Number(e.target.value) || 100000)}
+              onChange={(e) => setTokenBudget(Number(e.target.value) || 0)}
               className="w-full rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 text-sm"
             />
           </div>
