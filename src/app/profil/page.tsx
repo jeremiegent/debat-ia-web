@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { UI_TEXT, type UiLang } from "@/lib/i18n";
+import { ArenaBackdrop } from "@/components/ArenaBackdrop";
 
 export default function ProfilPage() {
   const supabase = createClient();
@@ -16,6 +17,41 @@ export default function ProfilPage() {
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
+
+  async function syncFromSupabase(accessToken?: string) {
+    let token = accessToken;
+    if (!token) {
+      const { data: sessionData } = await supabase.auth.getSession();
+      token = sessionData.session?.access_token;
+    }
+    if (!token) return;
+
+    const res = await fetch("/api/keys", {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setErrorMsg(data.error || "Erreur lors du chargement des clés depuis Supabase.");
+      return;
+    }
+
+    const gKey = data.geminiKey || "";
+    const oKey = data.openrouterKey || "";
+    setGeminiKey(gKey);
+    setOpenrouterKey(oKey);
+    localStorage.setItem("debat_gemini_key", gKey);
+    localStorage.setItem("debat_openrouter_key", oKey);
+
+    if (typeof data.tokenBudget === "number" && data.tokenBudget > 0) {
+      setTokenBudget(data.tokenBudget);
+      localStorage.setItem("debat_token_budget", String(data.tokenBudget));
+    }
+    if (typeof data.tokensUsed === "number" && data.tokensUsed >= 0) {
+      setTokensUsed(data.tokensUsed);
+      localStorage.setItem("debat_tokens_used", String(data.tokensUsed));
+    }
+  }
 
   useEffect(() => {
     const savedLang = localStorage.getItem("debat_ui_lang") as UiLang | null;
@@ -32,28 +68,24 @@ export default function ProfilPage() {
       setTokensUsed(savedUsed);
     }
 
-    supabase.auth.getUser().then(async ({ data }) => {
-      setUserEmail(data.user?.email ?? null);
-      if (data.user) {
-        const { data: sessionData } = await supabase.auth.getSession();
-        const token = sessionData.session?.access_token;
-        if (token) {
-          const res = await fetch("/api/keys", {
-            headers: { Authorization: `Bearer ${token}` },
-          });
-          if (res.ok) {
-            const keysData = await res.json();
-            setGeminiKey(keysData.geminiKey || "");
-            setOpenrouterKey(keysData.openrouterKey || "");
-            localStorage.setItem("debat_gemini_key", keysData.geminiKey || "");
-            localStorage.setItem("debat_openrouter_key", keysData.openrouterKey || "");
-            return;
-          }
-        }
+    supabase.auth.getSession().then(({ data }) => {
+      const session = data.session;
+      setUserEmail(session?.user?.email ?? null);
+      if (session?.access_token) {
+        syncFromSupabase(session.access_token);
       }
-      setGeminiKey(localStorage.getItem("debat_gemini_key") || "");
-      setOpenrouterKey(localStorage.getItem("debat_openrouter_key") || "");
     });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUserEmail(session?.user?.email ?? null);
+      if (session?.access_token) {
+        syncFromSupabase(session.access_token);
+      }
+    });
+
+    return () => {
+      listener.subscription.unsubscribe();
+    };
   }, []);
 
   const t = UI_TEXT[uiLang];
@@ -71,6 +103,7 @@ export default function ProfilPage() {
     localStorage.setItem("debat_gemini_key", cleanGemini);
     localStorage.setItem("debat_openrouter_key", cleanOpenRouter);
     localStorage.setItem("debat_token_budget", String(cleanBudget));
+    localStorage.setItem("debat_tokens_used", String(tokensUsed));
 
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token;
@@ -89,6 +122,8 @@ export default function ProfilPage() {
       body: JSON.stringify({
         geminiKey: cleanGemini,
         openrouterKey: cleanOpenRouter,
+        tokenBudget: cleanBudget,
+        tokensUsed,
       }),
     });
 
@@ -101,15 +136,30 @@ export default function ProfilPage() {
     setSavedMsg(t.profileSavedMsg);
   }
 
-  function handleResetCounter() {
+  async function handleResetCounter() {
     setTokensUsed(0);
     localStorage.setItem("debat_tokens_used", "0");
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData.session?.access_token;
+    if (accessToken) {
+      await fetch("/api/keys", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ tokensUsed: 0 }),
+      });
+    }
+
     setSavedMsg(t.profileSavedMsg);
   }
 
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100 p-6 md:p-10">
-      <div className="max-w-3xl mx-auto space-y-8">
+    <main className="relative min-h-screen bg-slate-950 text-slate-100 p-6 md:p-10">
+      <ArenaBackdrop />
+      <div className="relative z-10 max-w-3xl mx-auto space-y-8">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-5">
           <div>
             <h1 className="text-2xl font-semibold">{t.profileTitle}</h1>
@@ -132,14 +182,14 @@ export default function ProfilPage() {
             </Link>
             <Link
               href="/"
-              className="rounded-lg border border-slate-700 px-3.5 py-1.5 text-sm text-slate-200 hover:bg-slate-900 transition"
+              className="rounded-lg border border-slate-700 bg-slate-900/90 px-3.5 py-1.5 text-sm text-slate-200 hover:bg-slate-800 transition"
             >
               {t.backToArena}
             </Link>
           </div>
         </header>
 
-        <section className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-4">
+        <section className="rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-semibold text-indigo-300">
               {t.tokensRemainingLabel} / {t.tokensUsedLabel}
@@ -154,19 +204,19 @@ export default function ProfilPage() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3.5">
+            <div className="rounded-lg bg-slate-950/90 border border-slate-800 p-3.5">
               <p className="text-slate-400">{t.tokenBudgetLabel}</p>
               <p className="text-lg font-semibold text-slate-100 mt-1">
                 {tokenBudget.toLocaleString()}
               </p>
             </div>
-            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3.5">
+            <div className="rounded-lg bg-slate-950/90 border border-slate-800 p-3.5">
               <p className="text-slate-400">{t.tokensUsedLabel}</p>
               <p className="text-lg font-semibold text-amber-300 mt-1">
                 {tokensUsed.toLocaleString()}
               </p>
             </div>
-            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3.5">
+            <div className="rounded-lg bg-slate-950/90 border border-slate-800 p-3.5">
               <p className="text-slate-400">{t.tokensRemainingLabel}</p>
               <p className="text-lg font-semibold text-emerald-400 mt-1">
                 {tokensRemaining.toLocaleString()}
@@ -177,7 +227,7 @@ export default function ProfilPage() {
 
         <form
           onSubmit={handleSaveAll}
-          className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-5"
+          className="rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-6 space-y-5"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
@@ -203,7 +253,7 @@ export default function ProfilPage() {
               value={geminiKey}
               onChange={(e) => setGeminiKey(e.target.value)}
               placeholder="AIza..."
-              className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm"
+              className="w-full rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 text-sm"
             />
           </div>
 
@@ -216,7 +266,7 @@ export default function ProfilPage() {
               value={openrouterKey}
               onChange={(e) => setOpenrouterKey(e.target.value)}
               placeholder="sk-or-v1-..."
-              className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm"
+              className="w-full rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 text-sm"
             />
           </div>
 
@@ -231,7 +281,7 @@ export default function ProfilPage() {
               step={5000}
               value={tokenBudget}
               onChange={(e) => setTokenBudget(Number(e.target.value) || 100000)}
-              className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm"
+              className="w-full rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 text-sm"
             />
           </div>
 

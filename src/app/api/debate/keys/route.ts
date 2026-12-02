@@ -34,7 +34,9 @@ export async function GET(req: Request) {
 
     const { data, error } = await supabase
       .from("user_api_keys")
-      .select("gemini_key_enc, openrouter_key_enc, updated_at")
+      .select(
+        "gemini_key_enc, openrouter_key_enc, token_budget, tokens_used, updated_at"
+      )
       .eq("user_id", user.id)
       .maybeSingle();
 
@@ -55,6 +57,14 @@ export async function GET(req: Request) {
     return NextResponse.json({
       geminiKey,
       openrouterKey,
+      tokenBudget:
+        typeof data?.token_budget === "number" && data.token_budget > 0
+          ? data.token_budget
+          : 100000,
+      tokensUsed:
+        typeof data?.tokens_used === "number" && data.tokens_used >= 0
+          ? data.tokens_used
+          : 0,
       updatedAt: data?.updated_at ?? null,
     });
   } catch (err: unknown) {
@@ -80,18 +90,38 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json();
-    const geminiKey = typeof body.geminiKey === "string" ? body.geminiKey : "";
-    const openrouterKey =
-      typeof body.openrouterKey === "string" ? body.openrouterKey : "";
+    const hasGeminiKey = typeof body.geminiKey === "string";
+    const hasOpenRouterKey = typeof body.openrouterKey === "string";
+    const hasTokenBudget = typeof body.tokenBudget === "number";
+    const hasTokensUsed = typeof body.tokensUsed === "number";
 
-    const geminiKeyEnc = encryptSecret(geminiKey);
-    const openrouterKeyEnc = encryptSecret(openrouterKey);
+    const { data: existing } = await supabase
+      .from("user_api_keys")
+      .select("gemini_key_enc, openrouter_key_enc, token_budget, tokens_used")
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    const geminiKeyEnc = hasGeminiKey
+      ? encryptSecret(body.geminiKey)
+      : (existing?.gemini_key_enc ?? null);
+    const openrouterKeyEnc = hasOpenRouterKey
+      ? encryptSecret(body.openrouterKey)
+      : (existing?.openrouter_key_enc ?? null);
+
+    const tokenBudget = hasTokenBudget
+      ? Math.max(1000, Math.round(body.tokenBudget))
+      : (existing?.token_budget ?? 100000);
+    const tokensUsed = hasTokensUsed
+      ? Math.max(0, Math.round(body.tokensUsed))
+      : (existing?.tokens_used ?? 0);
 
     const { error } = await supabase.from("user_api_keys").upsert(
       {
         user_id: user.id,
         gemini_key_enc: geminiKeyEnc,
         openrouter_key_enc: openrouterKeyEnc,
+        token_budget: tokenBudget,
+        tokens_used: tokensUsed,
         updated_at: new Date().toISOString(),
       },
       { onConflict: "user_id" }
@@ -104,7 +134,7 @@ export async function POST(req: Request) {
       );
     }
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, tokenBudget, tokensUsed });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Erreur chiffrement.";
     return NextResponse.json({ error: message }, { status: 500 });

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { UI_TEXT, type UiLang } from "@/lib/i18n";
+import { ArenaBackdrop } from "@/components/ArenaBackdrop";
 import type { User } from "@supabase/supabase-js";
 
 const FREE_MODELS = [
@@ -109,6 +110,32 @@ export default function HomePage() {
 
   const [history, setHistory] = useState<DebateRecord[]>([]);
 
+  async function syncAccountData(accessToken: string) {
+    loadHistory();
+    const res = await fetch("/api/keys", {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      cache: "no-store",
+    });
+    if (res.ok) {
+      const keysJson = await res.json();
+      const gKey = keysJson.geminiKey || "";
+      const oKey = keysJson.openrouterKey || "";
+      setGeminiKey(gKey);
+      setOpenrouterKey(oKey);
+      localStorage.setItem("debat_gemini_key", gKey);
+      localStorage.setItem("debat_openrouter_key", oKey);
+
+      if (typeof keysJson.tokenBudget === "number" && keysJson.tokenBudget > 0) {
+        setTokenBudget(keysJson.tokenBudget);
+        localStorage.setItem("debat_token_budget", String(keysJson.tokenBudget));
+      }
+      if (typeof keysJson.tokensUsed === "number" && keysJson.tokensUsed >= 0) {
+        setTokensUsed(keysJson.tokensUsed);
+        localStorage.setItem("debat_tokens_used", String(keysJson.tokensUsed));
+      }
+    }
+  }
+
   useEffect(() => {
     const savedLang = localStorage.getItem("debat_ui_lang") as UiLang | null;
     if (savedLang && savedLang in UI_TEXT) {
@@ -126,35 +153,21 @@ export default function HomePage() {
       setTokensUsed(savedUsed);
     }
 
-    supabase.auth.getUser().then(async ({ data }) => {
-      setUser(data.user ?? null);
+    supabase.auth.getSession().then(({ data }) => {
+      const session = data.session;
+      setUser(session?.user ?? null);
       setLoadingAuth(false);
-      if (data.user) {
-        loadHistory();
-        const { data: sessionData } = await supabase.auth.getSession();
-        const accessToken = sessionData.session?.access_token;
-        if (accessToken) {
-          const res = await fetch("/api/keys", {
-            headers: { Authorization: `Bearer ${accessToken}` },
-          });
-          if (res.ok) {
-            const keysJson = await res.json();
-            if (keysJson.geminiKey) {
-              setGeminiKey(keysJson.geminiKey);
-              localStorage.setItem("debat_gemini_key", keysJson.geminiKey);
-            }
-            if (keysJson.openrouterKey) {
-              setOpenrouterKey(keysJson.openrouterKey);
-              localStorage.setItem("debat_openrouter_key", keysJson.openrouterKey);
-            }
-          }
-        }
+      if (session?.access_token) {
+        syncAccountData(session.access_token);
       }
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       setUser(session?.user ?? null);
-      if (session?.user) loadHistory();
+      setLoadingAuth(false);
+      if (session?.access_token) {
+        syncAccountData(session.access_token);
+      }
     });
 
     return () => {
@@ -162,11 +175,24 @@ export default function HomePage() {
     };
   }, []);
 
-  function addTokens(n: number | undefined) {
+  async function addTokens(n: number | undefined) {
     if (!n || n <= 0) return;
     setTokensUsed((prev) => {
       const next = prev + n;
       localStorage.setItem("debat_tokens_used", String(next));
+      supabase.auth.getSession().then(({ data }) => {
+        const accessToken = data.session?.access_token;
+        if (accessToken) {
+          fetch("/api/keys", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${accessToken}`,
+            },
+            body: JSON.stringify({ tokensUsed: next }),
+          }).catch(() => {});
+        }
+      });
       return next;
     });
   }
@@ -665,7 +691,7 @@ export default function HomePage() {
         id="uiLangSelect"
         value={uiLang}
         onChange={(e) => handleLangChange(e.target.value as UiLang)}
-        className="rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
+        className="rounded-lg bg-slate-900/90 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
       >
         <option value="fr">Français</option>
         <option value="en">English</option>
@@ -677,16 +703,18 @@ export default function HomePage() {
 
   if (loadingAuth) {
     return (
-      <main className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
-        <p className="text-slate-400">...</p>
+      <main className="relative min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
+        <ArenaBackdrop />
+        <p className="relative z-10 text-slate-400">...</p>
       </main>
     );
   }
 
   if (!user) {
     return (
-      <main className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
-        <div className="w-full max-w-md rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-6">
+      <main className="relative min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
+        <ArenaBackdrop />
+        <div className="relative z-10 w-full max-w-md rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-6 space-y-6">
           <div className="flex items-start justify-between gap-2">
             <div>
               <h1 className="text-2xl font-semibold">AI Arena</h1>
@@ -713,7 +741,7 @@ export default function HomePage() {
                     placeholder={t.emailPlaceholder}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm"
+                    className="w-full rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 text-sm"
                   />
                   <input
                     type="password"
@@ -721,7 +749,7 @@ export default function HomePage() {
                     placeholder={t.passwordPlaceholder}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm"
+                    className="w-full rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 text-sm"
                   />
                   <div className="flex justify-end">
                     <button
@@ -765,7 +793,7 @@ export default function HomePage() {
                   placeholder={t.emailPlaceholder}
                   value={resetEmail}
                   onChange={(e) => setResetEmail(e.target.value)}
-                  className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm"
+                  className="w-full rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 text-sm"
                 />
                 <div className="flex gap-2">
                   <button
@@ -801,8 +829,9 @@ export default function HomePage() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100 p-6 md:p-10">
-      <div className="max-w-6xl mx-auto space-y-8">
+    <main className="relative min-h-screen bg-slate-950 text-slate-100 p-6 md:p-10">
+      <ArenaBackdrop />
+      <div className="relative z-10 max-w-6xl mx-auto space-y-8">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-5">
           <div>
             <h1 className="text-2xl font-semibold">AI Arena</h1>
@@ -811,7 +840,7 @@ export default function HomePage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <div className="rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-slate-300">
+            <div className="rounded-lg border border-slate-800 bg-slate-900/90 backdrop-blur-sm px-3 py-1.5 text-xs text-slate-300">
               {t.tokensRemainingLabel}:{" "}
               <strong className="text-emerald-400">
                 {tokensRemaining.toLocaleString()}
@@ -823,19 +852,19 @@ export default function HomePage() {
             {langSwitcher}
             <Link
               href="/documentation"
-              className="rounded-lg border border-slate-700 px-3.5 py-1.5 text-sm text-slate-200 hover:bg-slate-900 transition"
+              className="rounded-lg border border-slate-700 bg-slate-900/90 px-3.5 py-1.5 text-sm text-slate-200 hover:bg-slate-800 transition"
             >
               {t.docLink}
             </Link>
             <Link
               href="/profil"
-              className="rounded-lg border border-indigo-700/60 bg-indigo-950/40 px-3.5 py-1.5 text-sm text-indigo-300 hover:bg-indigo-900/50 transition"
+              className="rounded-lg border border-indigo-700/60 bg-indigo-950/60 px-3.5 py-1.5 text-sm text-indigo-300 hover:bg-indigo-900/60 transition"
             >
               {t.profileLink}
             </Link>
             <button
               onClick={signOut}
-              className="rounded-lg border border-slate-700 px-3.5 py-1.5 text-sm text-slate-300 hover:bg-slate-900 cursor-pointer"
+              className="rounded-lg border border-slate-700 bg-slate-900/90 px-3.5 py-1.5 text-sm text-slate-300 hover:bg-slate-800 cursor-pointer"
             >
               {t.logout}
             </button>
@@ -844,7 +873,7 @@ export default function HomePage() {
 
         <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="space-y-6">
-            <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-3">
+            <div className="rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-5 space-y-3">
               <h2 className="font-medium text-base">{t.historyTitle}</h2>
               {history.length === 0 ? (
                 <p className="text-xs text-slate-400">{t.noHistory}</p>
@@ -857,8 +886,8 @@ export default function HomePage() {
                         key={item.id}
                         className={`flex items-start justify-between gap-2 rounded-lg border p-3 text-xs transition ${
                           isSelected
-                            ? "bg-indigo-950/40 border-indigo-600/70"
-                            : "bg-slate-950 border-slate-800 hover:border-slate-700 hover:bg-slate-900/70"
+                            ? "bg-indigo-950/50 border-indigo-600/70"
+                            : "bg-slate-950/90 border-slate-800 hover:border-slate-700 hover:bg-slate-900/80"
                         }`}
                       >
                         <button
@@ -895,7 +924,7 @@ export default function HomePage() {
           <div className="lg:col-span-2 space-y-6">
             <form
               onSubmit={startDebate}
-              className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-4"
+              className="rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-5 space-y-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="font-medium text-base">{t.newTopicTitle}</h2>
@@ -908,7 +937,7 @@ export default function HomePage() {
                     value={mode}
                     onChange={(e) => setMode(e.target.value as "debate" | "dialogue")}
                     disabled={running}
-                    className="rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1 text-xs text-slate-100"
+                    className="rounded-lg bg-slate-950/90 border border-slate-700 px-2.5 py-1 text-xs text-slate-100"
                   >
                     <option value="debate">{t.modeDebate}</option>
                     <option value="dialogue">{t.modeDialogue}</option>
@@ -921,7 +950,7 @@ export default function HomePage() {
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
                 placeholder={t.topicPlaceholder}
-                className="w-full rounded-lg bg-slate-950 border border-slate-800 p-3 text-sm"
+                className="w-full rounded-lg bg-slate-950/90 border border-slate-800 p-3 text-sm"
               />
 
               {mode === "debate" ? (
@@ -938,7 +967,7 @@ export default function HomePage() {
                       value={participantCount}
                       onChange={(e) => setParticipantCount(Number(e.target.value))}
                       disabled={running}
-                      className="w-full rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
+                      className="w-full rounded-lg bg-slate-950/90 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
                     >
                       {[2, 3, 4, 5].map((n) => (
                         <option key={n} value={n}>
@@ -960,7 +989,7 @@ export default function HomePage() {
                       value={challengeCount}
                       onChange={(e) => setChallengeCount(Number(e.target.value))}
                       disabled={running}
-                      className="w-full rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
+                      className="w-full rounded-lg bg-slate-950/90 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
                     >
                       {[0, 1, 2].map((n) => (
                         <option key={n} value={n}>
@@ -983,7 +1012,7 @@ export default function HomePage() {
                     value={dialogueTurns}
                     onChange={(e) => setDialogueTurns(Number(e.target.value))}
                     disabled={running}
-                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
+                    className="w-full rounded-lg bg-slate-950/90 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
                   >
                     {[2, 3, 4, 5].map((n) => (
                       <option key={n} value={n}>
@@ -1007,7 +1036,7 @@ export default function HomePage() {
                     value={orchestratorTimeoutMs}
                     onChange={(e) => setOrchestratorTimeoutMs(Number(e.target.value))}
                     disabled={running}
-                    className="w-full rounded-lg bg-slate-950 border border-slate-800 px-2.5 py-1.5 text-xs text-slate-100"
+                    className="w-full rounded-lg bg-slate-950/90 border border-slate-800 px-2.5 py-1.5 text-xs text-slate-100"
                   >
                     <option value={15000}>15s</option>
                     <option value={25000}>25s</option>
@@ -1028,7 +1057,7 @@ export default function HomePage() {
                     value={participantTimeoutMs}
                     onChange={(e) => setParticipantTimeoutMs(Number(e.target.value))}
                     disabled={running}
-                    className="w-full rounded-lg bg-slate-950 border border-slate-800 px-2.5 py-1.5 text-xs text-slate-100"
+                    className="w-full rounded-lg bg-slate-950/90 border border-slate-800 px-2.5 py-1.5 text-xs text-slate-100"
                   >
                     <option value={15000}>15s</option>
                     <option value={25000}>25s</option>
@@ -1049,7 +1078,7 @@ export default function HomePage() {
                     setModelSelectionMode(e.target.value as "auto" | "manual")
                   }
                   disabled={running}
-                  className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-slate-100"
+                  className="w-full rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 text-xs text-slate-100"
                 >
                   <option value="auto">{t.modelModeAuto}</option>
                   <option value="manual">{t.modelModeManual}</option>
@@ -1072,7 +1101,7 @@ export default function HomePage() {
                                 updateParticipantModel(idx, e.target.value)
                               }
                               disabled={running}
-                              className="w-full rounded-lg bg-slate-950 border border-slate-800 px-2.5 py-1.5 text-xs text-slate-100"
+                              className="w-full rounded-lg bg-slate-950/90 border border-slate-800 px-2.5 py-1.5 text-xs text-slate-100"
                             >
                               {FREE_MODELS.map((m) => (
                                 <option key={m} value={m}>
@@ -1118,7 +1147,7 @@ export default function HomePage() {
             </form>
 
             {framing && (
-              <div className="rounded-xl border border-indigo-900/60 bg-slate-900 p-5 space-y-2">
+              <div className="rounded-xl border border-indigo-900/60 bg-slate-900/90 backdrop-blur-sm p-5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-xs uppercase tracking-wider text-indigo-400 font-semibold">
                     {t.framingTitle}
@@ -1138,7 +1167,7 @@ export default function HomePage() {
                 {dialogueEntries.map((entry) => (
                   <div
                     key={entry.id}
-                    className="rounded-xl border border-slate-800 bg-slate-900 p-4 space-y-1.5"
+                    className="rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-4 space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="font-semibold text-emerald-400 break-all">
@@ -1171,7 +1200,7 @@ export default function HomePage() {
                   return (
                     <div
                       key={card.index}
-                      className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-3"
+                      className="rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-5 space-y-3"
                     >
                       <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
                         <h3 className="text-xs font-semibold text-emerald-400 break-all">
@@ -1218,7 +1247,7 @@ export default function HomePage() {
             )}
 
             {followUp && (
-              <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-2">
+              <div className="rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-xs uppercase tracking-wider text-amber-300 font-semibold">
                     {t.followUpTitle}
@@ -1234,7 +1263,7 @@ export default function HomePage() {
             )}
 
             {summary && (
-              <div className="rounded-xl border border-emerald-900/60 bg-slate-900 p-5 space-y-2">
+              <div className="rounded-xl border border-emerald-900/60 bg-slate-900/90 backdrop-blur-sm p-5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-xs uppercase tracking-wider text-emerald-400 font-semibold">
                     {t.summaryTitle}
