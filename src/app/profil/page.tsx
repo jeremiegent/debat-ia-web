@@ -19,6 +19,7 @@ export default function ProfilPage() {
   const [userEmail, setUserEmail] = useState<string | null>(null);
 
   async function syncFromSupabase(accessToken?: string) {
+    setErrorMsg(null);
     let token = accessToken;
     if (!token) {
       const { data: sessionData } = await supabase.auth.getSession();
@@ -32,7 +33,9 @@ export default function ProfilPage() {
     });
     const data = await res.json();
     if (!res.ok) {
-      setErrorMsg(data.error || "Erreur lors du chargement des clés depuis Supabase.");
+      setErrorMsg(
+        data.error || "Erreur lors du chargement des clés depuis Supabase."
+      );
       return;
     }
 
@@ -59,15 +62,6 @@ export default function ProfilPage() {
       setUiLang(savedLang);
     }
 
-    const savedBudget = Number(localStorage.getItem("debat_token_budget"));
-    if (!Number.isNaN(savedBudget) && savedBudget > 0) {
-      setTokenBudget(savedBudget);
-    }
-    const savedUsed = Number(localStorage.getItem("debat_tokens_used"));
-    if (!Number.isNaN(savedUsed) && savedUsed >= 0) {
-      setTokensUsed(savedUsed);
-    }
-
     supabase.auth.getSession().then(({ data }) => {
       const session = data.session;
       setUserEmail(session?.user?.email ?? null);
@@ -80,6 +74,11 @@ export default function ProfilPage() {
       setUserEmail(session?.user?.email ?? null);
       if (session?.access_token) {
         syncFromSupabase(session.access_token);
+      } else {
+        setGeminiKey("");
+        setOpenrouterKey("");
+        setTokenBudget(100000);
+        setTokensUsed(0);
       }
     });
 
@@ -99,11 +98,6 @@ export default function ProfilPage() {
     const cleanGemini = geminiKey.trim();
     const cleanOpenRouter = openrouterKey.trim();
     const cleanBudget = Math.max(1000, tokenBudget);
-
-    localStorage.setItem("debat_gemini_key", cleanGemini);
-    localStorage.setItem("debat_openrouter_key", cleanOpenRouter);
-    localStorage.setItem("debat_token_budget", String(cleanBudget));
-    localStorage.setItem("debat_tokens_used", String(tokensUsed));
 
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token;
@@ -133,17 +127,23 @@ export default function ProfilPage() {
       return;
     }
 
+    localStorage.setItem("debat_gemini_key", cleanGemini);
+    localStorage.setItem("debat_openrouter_key", cleanOpenRouter);
+    localStorage.setItem("debat_token_budget", String(cleanBudget));
+    localStorage.setItem("debat_tokens_used", String(tokensUsed));
     setSavedMsg(t.profileSavedMsg);
   }
 
   async function handleResetCounter() {
+    setErrorMsg(null);
+    setSavedMsg(null);
     setTokensUsed(0);
     localStorage.setItem("debat_tokens_used", "0");
 
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token;
     if (accessToken) {
-      await fetch("/api/keys", {
+      const res = await fetch("/api/keys", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -151,6 +151,11 @@ export default function ProfilPage() {
         },
         body: JSON.stringify({ tokensUsed: 0 }),
       });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || "Erreur lors de la réinitialisation.");
+        return;
+      }
     }
 
     setSavedMsg(t.profileSavedMsg);
