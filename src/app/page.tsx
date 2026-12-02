@@ -18,6 +18,7 @@ const FREE_MODELS = [
 interface DebateRecord {
   id: string;
   topic: string;
+  mode?: "debate" | "dialogue";
   status: string;
   consensus_summary: string | null;
   created_at: string;
@@ -179,7 +180,7 @@ export default function HomePage() {
   async function loadHistory() {
     const { data } = await supabase
       .from("debates")
-      .select("id, topic, status, consensus_summary, created_at")
+      .select("id, topic, mode, status, consensus_summary, created_at")
       .order("created_at", { ascending: false })
       .limit(15);
     if (data) setHistory(data);
@@ -190,6 +191,7 @@ export default function HomePage() {
     setEngineNotice(null);
     setProgressLabel(null);
     setDialogueEntries([]);
+    setParticipants([]);
 
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token;
@@ -218,20 +220,60 @@ export default function HomePage() {
         return;
       }
 
+      const loadedDebate: DebateRecord = data.debate || item;
       const msgs: StoredMessage[] = data.messages || [];
       const orchMsgs = msgs.filter((m) => m.speaker_role === "orchestrator");
-      setActiveDebateId(item.id);
-      setTopic(item.topic);
+
+      const partMsgs = msgs.filter((m) => m.speaker_role.startsWith("participant_"));
+      const inferredDialogue =
+        loadedDebate.mode === "dialogue" ||
+        partMsgs.some((m) => m.round_number > 2) ||
+        (partMsgs.length > 2 &&
+          partMsgs.every(
+            (m) =>
+              m.speaker_role === "participant_1" ||
+              m.speaker_role === "participant_2"
+          ) &&
+          !orchMsgs[1]);
+
+      setMode(inferredDialogue ? "dialogue" : "debate");
+      setActiveDebateId(loadedDebate.id);
+      setTopic(loadedDebate.topic);
       setFraming(orchMsgs[0]?.content ?? null);
       setFramingTokens(null);
-      setFollowUp(orchMsgs[1]?.content ?? null);
-      setFollowUpTokens(null);
-      setSummary(item.consensus_summary ?? null);
+      setSummary(loadedDebate.consensus_summary ?? null);
       setSummaryTokens(null);
 
-      const map = new Map<number, ParticipantCard>();
-      for (const m of msgs) {
-        if (m.speaker_role.startsWith("participant_")) {
+      if (inferredDialogue) {
+        setFollowUp(null);
+        setFollowUpTokens(null);
+
+        const restoredDialogue: DialogueEntry[] = partMsgs.map((m, idx) => {
+          const pIdx = m.speaker_role === "participant_2" ? 1 : 0;
+          const round = Math.max(1, Number(m.round_number) || Math.floor(idx / 2) + 1);
+          return {
+            id: m.id,
+            round,
+            participantIndex: pIdx,
+            speaker: `IA ${pIdx + 1}`,
+            modelUsed: m.model_used,
+            text: m.content,
+            tokensUsed: 0,
+          };
+        });
+        setDialogueEntries(restoredDialogue);
+
+        const roundsCount = restoredDialogue.reduce(
+          (maxR, e) => Math.max(maxR, e.round),
+          2
+        );
+        setDialogueTurns(Math.min(5, Math.max(2, roundsCount)));
+      } else {
+        setFollowUp(orchMsgs[1]?.content ?? null);
+        setFollowUpTokens(null);
+
+        const map = new Map<number, ParticipantCard>();
+        for (const m of partMsgs) {
           const num = parseInt(m.speaker_role.replace("participant_", ""), 10);
           const idx = Number.isNaN(num) ? 0 : num - 1;
           const existing = map.get(idx) ?? {
@@ -249,8 +291,10 @@ export default function HomePage() {
           if (m.round_number === 2) existing.turn2 = m.content;
           map.set(idx, existing);
         }
+        setParticipants(
+          Array.from(map.values()).sort((a, b) => a.index - b.index)
+        );
       }
-      setParticipants(Array.from(map.values()).sort((a, b) => a.index - b.index));
     } catch {
       setErrorMsg("Erreur réseau.");
     }
@@ -421,6 +465,7 @@ export default function HomePage() {
               debateId,
               payload: {
                 participantIndex: pIdx,
+                roundNumber: round,
                 framing: framingText,
                 transcript: collected.map((c) => ({
                   speaker: `${c.speaker} (${c.modelUsed})`,
@@ -740,6 +785,7 @@ export default function HomePage() {
                             {item.topic}
                           </p>
                           <p className="text-slate-400">
+                            {item.mode === "dialogue" ? t.modeDialogue : t.modeDebate} ·{" "}
                             {t.statusLabel} : {item.status} · {t.clickToLoad}
                           </p>
                         </button>
@@ -1013,9 +1059,11 @@ export default function HomePage() {
                       <span className="font-semibold text-emerald-400 break-all">
                         {t.dialogueTurnLabel(entry.round, entry.modelUsed)}
                       </span>
-                      <span className="text-[11px] text-slate-400 shrink-0">
-                        {t.tokensCallBadge(entry.tokensUsed)}
-                      </span>
+                      {entry.tokensUsed > 0 && (
+                        <span className="text-[11px] text-slate-400 shrink-0">
+                          {t.tokensCallBadge(entry.tokensUsed)}
+                        </span>
+                      )}
                     </div>
                     <p className="text-sm whitespace-pre-line">{entry.text}</p>
                   </div>

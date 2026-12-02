@@ -135,7 +135,7 @@ export async function POST(req: Request) {
       }
       const { data: debate, error: debateErr } = await supabase
         .from("debates")
-        .select("id, topic, status, consensus_summary, created_at")
+        .select("id, topic, mode, status, consensus_summary, created_at")
         .eq("id", debateId)
         .single();
 
@@ -150,7 +150,8 @@ export async function POST(req: Request) {
         .from("debate_messages")
         .select("id, round_number, speaker_role, model_used, content, created_at")
         .eq("debate_id", debateId)
-        .order("created_at", { ascending: true });
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true });
 
       if (msgErr) {
         return NextResponse.json(
@@ -439,7 +440,12 @@ export async function POST(req: Request) {
       }
       const { data: debate, error } = await supabase
         .from("debates")
-        .insert({ user_id: user.id, topic: topicRef, status: "in_progress" })
+        .insert({
+          user_id: user.id,
+          topic: topicRef,
+          mode: isDialogueMode ? "dialogue" : "debate",
+          status: "in_progress",
+        })
         .select()
         .single();
 
@@ -479,8 +485,9 @@ Formulate a clear, sharp problem statement (max 4 lines) opening a multi-perspec
     }
 
     if (step === "dialogue_reply") {
-      const { participantIndex, framing, transcript } = payload;
+      const { participantIndex, roundNumber, framing, transcript } = payload;
       const idx = Number(participantIndex) === 1 ? 1 : 0;
+      const round = Math.max(1, Number(roundNumber) || 1);
       const p = activeParticipants[idx];
       const historyStr = Array.isArray(transcript)
         ? (transcript as Array<{ speaker: string; text: string }>)
@@ -497,7 +504,7 @@ STRICT CONSTRAINT: Reply in AT MOST 2 SHORT SENTENCES. Direct, incisive, convers
 
       await supabase.from("debate_messages").insert({
         debate_id: debateId,
-        round_number: 1,
+        round_number: round,
         speaker_role: `participant_${idx + 1}`,
         model_used: reply.modelUsed,
         content: reply.text,
@@ -505,6 +512,7 @@ STRICT CONSTRAINT: Reply in AT MOST 2 SHORT SENTENCES. Direct, incisive, convers
 
       return NextResponse.json({
         index: idx,
+        round,
         label: p.label,
         modelUsed: reply.modelUsed,
         text: reply.text,
