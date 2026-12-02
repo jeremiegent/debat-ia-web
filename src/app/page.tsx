@@ -110,22 +110,47 @@ export default function HomePage() {
 
   const [history, setHistory] = useState<DebateRecord[]>([]);
 
-  async function syncAccountData(accessToken: string) {
+async function syncAccountData(accessToken: string) {
     loadHistory();
-    const res = await fetch("/api/keys", {
-      headers: { Authorization: `Bearer ${accessToken}` },
-      cache: "no-store",
-    });
-    if (res.ok) {
-      const keysJson = await res.json();
-      const gKey = keysJson.geminiKey || "";
-      const oKey = keysJson.openrouterKey || "";
+    try {
+      const res = await fetch("/api/keys", {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        cache: "no-store",
+      });
+      const rawText = await res.text();
+      let keysJson: Record<string, unknown> = {};
+      try {
+        keysJson = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        keysJson = { error: rawText || `Réponse non-JSON (HTTP ${res.status})` };
+      }
+
+      if (!res.ok) {
+        setErrorMsg(
+          `[GET /api/keys · HTTP ${res.status}] ${
+            typeof keysJson.error === "string"
+              ? keysJson.error
+              : "Erreur de synchronisation du profil."
+          }`
+        );
+        return;
+      }
+
+      const gKey =
+        typeof keysJson.geminiKey === "string" ? keysJson.geminiKey : "";
+      const oKey =
+        typeof keysJson.openrouterKey === "string"
+          ? keysJson.openrouterKey
+          : "";
       setGeminiKey(gKey);
       setOpenrouterKey(oKey);
       localStorage.setItem("debat_gemini_key", gKey);
       localStorage.setItem("debat_openrouter_key", oKey);
 
-      if (typeof keysJson.tokenBudget === "number" && keysJson.tokenBudget > 0) {
+      if (
+        typeof keysJson.tokenBudget === "number" &&
+        keysJson.tokenBudget > 0
+      ) {
         setTokenBudget(keysJson.tokenBudget);
         localStorage.setItem("debat_token_budget", String(keysJson.tokenBudget));
       }
@@ -133,6 +158,9 @@ export default function HomePage() {
         setTokensUsed(keysJson.tokensUsed);
         localStorage.setItem("debat_tokens_used", String(keysJson.tokensUsed));
       }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Erreur réseau";
+      setErrorMsg(`[GET /api/keys] ${msg}`);
     }
   }
 

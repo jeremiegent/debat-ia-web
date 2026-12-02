@@ -14,45 +14,71 @@ export default function ProfilPage() {
   const [openrouterKey, setOpenrouterKey] = useState("");
   const [tokenBudget, setTokenBudget] = useState<number>(100000);
   const [tokensUsed, setTokensUsed] = useState<number>(0);
+  const [saving, setSaving] = useState(false);
+  const [loadingKeys, setLoadingKeys] = useState(true);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
 
   async function syncFromSupabase(accessToken?: string) {
+    setLoadingKeys(true);
     setErrorMsg(null);
-    let token = accessToken;
-    if (!token) {
-      const { data: sessionData } = await supabase.auth.getSession();
-      token = sessionData.session?.access_token;
-    }
-    if (!token) return;
+    try {
+      let token = accessToken;
+      if (!token) {
+        const { data: sessionData } = await supabase.auth.getSession();
+        token = sessionData.session?.access_token;
+      }
+      if (!token) {
+        setErrorMsg("Aucune session active détectée pour charger le profil.");
+        return;
+      }
 
-    const res = await fetch("/api/keys", {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: "no-store",
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setErrorMsg(
-        data.error || "Erreur lors du chargement des clés depuis Supabase."
-      );
-      return;
-    }
+      const res = await fetch("/api/keys", {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      });
 
-    const gKey = data.geminiKey || "";
-    const oKey = data.openrouterKey || "";
-    setGeminiKey(gKey);
-    setOpenrouterKey(oKey);
-    localStorage.setItem("debat_gemini_key", gKey);
-    localStorage.setItem("debat_openrouter_key", oKey);
+      const rawText = await res.text();
+      let data: Record<string, unknown> = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        data = { error: rawText || `Réponse non-JSON (HTTP ${res.status})` };
+      }
 
-    if (typeof data.tokenBudget === "number" && data.tokenBudget > 0) {
-      setTokenBudget(data.tokenBudget);
-      localStorage.setItem("debat_token_budget", String(data.tokenBudget));
-    }
-    if (typeof data.tokensUsed === "number" && data.tokensUsed >= 0) {
-      setTokensUsed(data.tokensUsed);
-      localStorage.setItem("debat_tokens_used", String(data.tokensUsed));
+      if (!res.ok) {
+        setErrorMsg(
+          `[GET /api/keys · HTTP ${res.status}] ${
+            typeof data.error === "string"
+              ? data.error
+              : "Erreur lors du chargement depuis Supabase."
+          }`
+        );
+        return;
+      }
+
+      const gKey = typeof data.geminiKey === "string" ? data.geminiKey : "";
+      const oKey =
+        typeof data.openrouterKey === "string" ? data.openrouterKey : "";
+      setGeminiKey(gKey);
+      setOpenrouterKey(oKey);
+      localStorage.setItem("debat_gemini_key", gKey);
+      localStorage.setItem("debat_openrouter_key", oKey);
+
+      if (typeof data.tokenBudget === "number" && data.tokenBudget > 0) {
+        setTokenBudget(data.tokenBudget);
+        localStorage.setItem("debat_token_budget", String(data.tokenBudget));
+      }
+      if (typeof data.tokensUsed === "number" && data.tokensUsed >= 0) {
+        setTokensUsed(data.tokensUsed);
+        localStorage.setItem("debat_tokens_used", String(data.tokensUsed));
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Erreur réseau";
+      setErrorMsg(`[GET /api/keys] ${msg}`);
+    } finally {
+      setLoadingKeys(false);
     }
   }
 
@@ -67,20 +93,25 @@ export default function ProfilPage() {
       setUserEmail(session?.user?.email ?? null);
       if (session?.access_token) {
         syncFromSupabase(session.access_token);
+      } else {
+        setLoadingKeys(false);
       }
     });
 
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUserEmail(session?.user?.email ?? null);
-      if (session?.access_token) {
-        syncFromSupabase(session.access_token);
-      } else {
-        setGeminiKey("");
-        setOpenrouterKey("");
-        setTokenBudget(100000);
-        setTokensUsed(0);
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        setUserEmail(session?.user?.email ?? null);
+        if (session?.access_token) {
+          syncFromSupabase(session.access_token);
+        } else {
+          setGeminiKey("");
+          setOpenrouterKey("");
+          setTokenBudget(100000);
+          setTokensUsed(0);
+          setLoadingKeys(false);
+        }
       }
-    });
+    );
 
     return () => {
       listener.subscription.unsubscribe();
@@ -94,55 +125,86 @@ export default function ProfilPage() {
     e.preventDefault();
     setErrorMsg(null);
     setSavedMsg(null);
+    setSaving(true);
 
-    const cleanGemini = geminiKey.trim();
-    const cleanOpenRouter = openrouterKey.trim();
-    const cleanBudget = Math.max(1000, tokenBudget);
+    try {
+      const cleanGemini = geminiKey.trim();
+      const cleanOpenRouter = openrouterKey.trim();
+      const cleanBudget = Math.max(1000, Number(tokenBudget) || 100000);
+      const cleanUsed = Math.max(0, Number(tokensUsed) || 0);
 
-    const { data: sessionData } = await supabase.auth.getSession();
-    const accessToken = sessionData.session?.access_token;
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
 
-    if (!accessToken) {
-      setErrorMsg(t.errSessionExpired);
-      return;
+      if (!accessToken) {
+        setErrorMsg(`[POST /api/keys] ${t.errSessionExpired}`);
+        return;
+      }
+
+      const res = await fetch("/api/keys", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          geminiKey: cleanGemini,
+          openrouterKey: cleanOpenRouter,
+          tokenBudget: cleanBudget,
+          tokensUsed: cleanUsed,
+        }),
+      });
+
+      const rawText = await res.text();
+      let data: Record<string, unknown> = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        data = { error: rawText || `Réponse non-JSON (HTTP ${res.status})` };
+      }
+
+      if (!res.ok) {
+        setErrorMsg(
+          `[POST /api/keys · HTTP ${res.status}] ${
+            typeof data.error === "string"
+              ? data.error
+              : "Erreur lors du chiffrement / enregistrement."
+          }`
+        );
+        return;
+      }
+
+      localStorage.setItem("debat_gemini_key", cleanGemini);
+      localStorage.setItem("debat_openrouter_key", cleanOpenRouter);
+      localStorage.setItem("debat_token_budget", String(cleanBudget));
+      localStorage.setItem("debat_tokens_used", String(cleanUsed));
+      setSavedMsg(
+        `${t.profileSavedMsg} (${new Date().toLocaleTimeString()})`
+      );
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Erreur réseau";
+      setErrorMsg(`[POST /api/keys] ${msg}`);
+    } finally {
+      setSaving(false);
     }
-
-    const res = await fetch("/api/keys", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${accessToken}`,
-      },
-      body: JSON.stringify({
-        geminiKey: cleanGemini,
-        openrouterKey: cleanOpenRouter,
-        tokenBudget: cleanBudget,
-        tokensUsed,
-      }),
-    });
-
-    const data = await res.json();
-    if (!res.ok) {
-      setErrorMsg(data.error || "Erreur lors du chiffrement / enregistrement.");
-      return;
-    }
-
-    localStorage.setItem("debat_gemini_key", cleanGemini);
-    localStorage.setItem("debat_openrouter_key", cleanOpenRouter);
-    localStorage.setItem("debat_token_budget", String(cleanBudget));
-    localStorage.setItem("debat_tokens_used", String(tokensUsed));
-    setSavedMsg(t.profileSavedMsg);
   }
 
   async function handleResetCounter() {
     setErrorMsg(null);
     setSavedMsg(null);
-    setTokensUsed(0);
-    localStorage.setItem("debat_tokens_used", "0");
+    setSaving(true);
 
-    const { data: sessionData } = await supabase.auth.getSession();
-    const accessToken = sessionData.session?.access_token;
-    if (accessToken) {
+    try {
+      setTokensUsed(0);
+      localStorage.setItem("debat_tokens_used", "0");
+
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) {
+        setErrorMsg(`[POST /api/keys] ${t.errSessionExpired}`);
+        return;
+      }
+
       const res = await fetch("/api/keys", {
         method: "POST",
         headers: {
@@ -151,14 +213,35 @@ export default function ProfilPage() {
         },
         body: JSON.stringify({ tokensUsed: 0 }),
       });
-      const data = await res.json();
+
+      const rawText = await res.text();
+      let data: Record<string, unknown> = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        data = { error: rawText || `Réponse non-JSON (HTTP ${res.status})` };
+      }
+
       if (!res.ok) {
-        setErrorMsg(data.error || "Erreur lors de la réinitialisation.");
+        setErrorMsg(
+          `[POST /api/keys · HTTP ${res.status}] ${
+            typeof data.error === "string"
+              ? data.error
+              : "Erreur lors de la réinitialisation."
+          }`
+        );
         return;
       }
-    }
 
-    setSavedMsg(t.profileSavedMsg);
+      setSavedMsg(
+        `${t.profileSavedMsg} (${new Date().toLocaleTimeString()})`
+      );
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Erreur réseau";
+      setErrorMsg(`[POST /api/keys] ${msg}`);
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -196,13 +279,21 @@ export default function ProfilPage() {
 
         <section className="rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-semibold text-indigo-300">
-              {t.tokensRemainingLabel} / {t.tokensUsedLabel}
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-semibold text-indigo-300">
+                {t.tokensRemainingLabel} / {t.tokensUsedLabel}
+              </h2>
+              {loadingKeys && (
+                <span className="text-xs text-slate-400 animate-pulse">
+                  Chargement Supabase...
+                </span>
+              )}
+            </div>
             <button
               type="button"
+              disabled={saving}
               onClick={handleResetCounter}
-              className="rounded-lg border border-slate-700 px-3 py-1 text-xs text-slate-300 hover:bg-slate-800 cursor-pointer"
+              className="rounded-lg border border-slate-700 px-3 py-1 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
             >
               {t.resetTokenCounterBtn}
             </button>
@@ -276,7 +367,10 @@ export default function ProfilPage() {
           </div>
 
           <div>
-            <label htmlFor="tokenBudgetInput" className="block text-xs text-slate-400 mb-1">
+            <label
+              htmlFor="tokenBudgetInput"
+              className="block text-xs text-slate-400 mb-1"
+            >
               {t.tokenBudgetLabel}
             </label>
             <input
@@ -292,13 +386,22 @@ export default function ProfilPage() {
 
           <button
             type="submit"
-            className="rounded-lg bg-indigo-600 hover:bg-indigo-500 px-5 py-2.5 text-sm font-medium cursor-pointer"
+            disabled={saving}
+            className="rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-5 py-2.5 text-sm font-medium cursor-pointer"
           >
-            {t.saveProfileBtn}
+            {saving ? "Enregistrement en cours..." : t.saveProfileBtn}
           </button>
 
-          {savedMsg && <p className="text-xs text-emerald-400">{savedMsg}</p>}
-          {errorMsg && <p className="text-xs text-rose-400">{errorMsg}</p>}
+          {savedMsg && (
+            <p className="text-xs text-emerald-300 bg-emerald-950/40 border border-emerald-800/60 rounded-lg p-3">
+              {savedMsg}
+            </p>
+          )}
+          {errorMsg && (
+            <pre className="text-xs text-rose-300 bg-rose-950/50 border border-rose-800/60 rounded-lg p-3 whitespace-pre-wrap break-all">
+              {errorMsg}
+            </pre>
+          )}
         </form>
       </div>
     </main>
