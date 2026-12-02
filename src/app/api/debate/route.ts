@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { GoogleGenAI } from "@google/genai";
 import OpenAI from "openai";
+import { decryptSecret } from "@/lib/crypto";
 
 const DEFAULT_ANGLES = [
   "Adopt an evidence-based empirical and scientific mechanism approach.",
@@ -118,8 +119,8 @@ export async function POST(req: Request) {
       debateId,
       topic,
       mode,
-      geminiKey,
-      openrouterKey,
+      geminiKey: rawGeminiKey,
+      openrouterKey: rawOpenRouterKey,
       participantCount,
       modelSelectionMode,
       selectedModels,
@@ -181,6 +182,25 @@ export async function POST(req: Request) {
       }
 
       return NextResponse.json({ deletedId: debateId });
+    }
+
+    let geminiKey = typeof rawGeminiKey === "string" ? rawGeminiKey.trim() : "";
+    let openrouterKey =
+      typeof rawOpenRouterKey === "string" ? rawOpenRouterKey.trim() : "";
+
+    if (!geminiKey || !openrouterKey) {
+      const { data: storedKeys } = await supabase
+        .from("user_api_keys")
+        .select("gemini_key_enc, openrouter_key_enc")
+        .eq("user_id", user.id)
+        .maybeSingle();
+
+      if (!geminiKey && storedKeys?.gemini_key_enc) {
+        geminiKey = decryptSecret(storedKeys.gemini_key_enc);
+      }
+      if (!openrouterKey && storedKeys?.openrouter_key_enc) {
+        openrouterKey = decryptSecret(storedKeys.openrouter_key_enc);
+      }
     }
 
     if (!geminiKey || !openrouterKey) {

@@ -7,10 +7,12 @@ export const UI_TEXT: Record<
     connectedAs: string;
     logout: string;
     profileLink: string;
+    docLink: string;
     guideLink: string;
     guideShortLink: string;
     profileTitle: string;
     profileSubtitle: string;
+    encryptionBadge: string;
     tokenBudgetLabel: string;
     tokensUsedLabel: string;
     tokensRemainingLabel: string;
@@ -88,6 +90,17 @@ export const UI_TEXT: Record<
     guideOpenRouterStep4: string;
     guideTipTitle: string;
     guideTipBody: string;
+    docPageTitle: string;
+    docPageSubtitle: string;
+    docPurposeTitle: string;
+    docPurposeBody: string;
+    docModesTitle: string;
+    docModesDebate: string;
+    docModesDialogue: string;
+    docControlsTitle: string;
+    docControlsBody: string;
+    docSecurityTitle: string;
+    docSecurityBody: string;
   }
 > = {
   fr: {
@@ -95,23 +108,25 @@ export const UI_TEXT: Record<
     connectedAs: "Connecté en tant que",
     logout: "Déconnexion",
     profileLink: "Profil",
+    docLink: "Documentation",
     guideLink: "Guide clés API gratuites",
     guideShortLink: "Aide pas à pas",
     profileTitle: "Profil & Clés API",
     profileSubtitle:
-      "Gérez vos clés API et votre suivi de volume de tokens.",
+      "Gérez vos clés API chiffrées et votre suivi de volume de tokens.",
+    encryptionBadge: "Chiffrement AES-256-GCM dans Supabase",
     tokenBudgetLabel: "Volume de tokens alloué (suivi session)",
     tokensUsedLabel: "Tokens consommés",
     tokensRemainingLabel: "Tokens restants",
     tokensCallBadge: (n) => `${n} tokens`,
     resetTokenCounterBtn: "Réinitialiser le compteur",
     saveProfileBtn: "Enregistrer le profil",
-    profileSavedMsg: "Paramètres de profil enregistrés.",
+    profileSavedMsg: "Paramètres enregistrés et clés chiffrées dans Supabase.",
     apiKeysTitle: "Mes clés API gratuites",
     geminiKeyLabel: "Clé Google AI Studio (Gemini)",
     openrouterKeyLabel: "Clé OpenRouter",
     saveKeysBtn: "Enregistrer les clés",
-    keysSavedMsg: "Clés API enregistrées dans ton navigateur.",
+    keysSavedMsg: "Clés API chiffrées et enregistrées.",
     historyTitle: "Débats enregistrés",
     noHistory: "Aucun débat enregistré pour le moment.",
     clickToLoad: "Cliquer pour charger",
@@ -189,29 +204,48 @@ export const UI_TEXT: Record<
     guideTipTitle: "Conseil pratique",
     guideTipBody:
       "Les modèles gratuits peuvent parfois connaître des pics de charge ou des limites quotidiennes (429 free-models-per-day) : l'orchestrateur gère les timeouts et bascule automatiquement en cas de saturation.",
+    docPageTitle: "Documentation — AI Arena",
+    docPageSubtitle:
+      "Architecture, modes d'orchestration, contrôle des paramètres et sécurité des clés API.",
+    docPurposeTitle: "À quoi sert AI Arena ?",
+    docPurposeBody:
+      "AI Arena est un laboratoire d'exploration philosophique, scientifique et analytique. Plutôt que de se fier à une réponse unique, l'orchestrateur structure un sujet, fait intervenir plusieurs modèles de langage en parallèle, suscite des relances critiques et rédige une synthèse comparant convergences, tensions et limites argumentatives.",
+    docModesTitle: "Modes d'échange disponibles",
+    docModesDebate:
+      "Débat multi-perspectives : de 2 à 5 modèles s'expriment en parallèle selon des angles d'analyse variés (empirique, conceptuel, historique/systémique, critique, prospectif). L'orchestrateur peut effectuer 0, 1 ou 2 relances avant la synthèse finale.",
+    docModesDialogue:
+      "Mode Dialogue : fait dialoguer 2 IA différentes sur un thème précis pendant 2 à 5 tours d'échange par modèle, avec des répliques limitées à 2 phrases courtes pour favoriser un échange vif et économe en tokens.",
+    docControlsTitle: "Réglages, langue et résilience",
+    docControlsBody:
+      "L'interface est disponible en français, anglais, allemand et espagnol, tandis que les réponses des IA adoptent automatiquement la langue du sujet saisi. Vous pouvez ajuster les timeouts de l'orchestrateur et des participants, choisir entre détection automatique ou sélection manuelle des modèles gratuits, suivre votre consommation de tokens et gérer vos débats archivés.",
+    docSecurityTitle: "Sécurité et chiffrement des clés API",
+    docSecurityBody:
+      "Vos clés API sont chiffrées côté serveur avec l'algorithme AES-256-GCM (vecteur d'initialisation aléatoire et étiquette d'authentification) avant d'être stockées dans la table user_api_keys de Supabase, protégée par Row Level Security (RLS).",
   },
   en: {
     appTitle: "AI Arena",
     connectedAs: "Signed in as",
     logout: "Sign out",
     profileLink: "Profile",
+    docLink: "Documentation",
     guideLink: "Free API keys guide",
     guideShortLink: "Step-by-step help",
     profileTitle: "Profile & API Keys",
     profileSubtitle:
-      "Manage your API keys and track your token volume.",
+      "Manage your encrypted API keys and track your token volume.",
+    encryptionBadge: "AES-256-GCM encryption in Supabase",
     tokenBudgetLabel: "Allocated token volume (session tracking)",
     tokensUsedLabel: "Tokens used",
     tokensRemainingLabel: "Tokens remaining",
     tokensCallBadge: (n) => `${n} tokens`,
     resetTokenCounterBtn: "Reset counter",
     saveProfileBtn: "Save profile",
-    profileSavedMsg: "Profile settings saved.",
+    profileSavedMsg: "Settings saved and keys encrypted in Supabase.",
     apiKeysTitle: "My free API keys",
     geminiKeyLabel: "Google AI Studio Key (Gemini)",
     openrouterKeyLabel: "OpenRouter Key",
     saveKeysBtn: "Save keys",
-    keysSavedMsg: "API keys saved in your browser.",
+    keysSavedMsg: "API keys encrypted and saved.",
     historyTitle: "Saved debates",
     noHistory: "No saved debates yet.",
     clickToLoad: "Click to load",
@@ -289,29 +323,48 @@ export const UI_TEXT: Record<
     guideTipTitle: "Practical tip",
     guideTipBody:
       "Free models can experience traffic spikes or daily limits (429 free-models-per-day): the orchestrator handles timeouts and switches engines automatically when needed.",
+    docPageTitle: "Documentation — AI Arena",
+    docPageSubtitle:
+      "Architecture, orchestration modes, runtime controls, and API key security.",
+    docPurposeTitle: "What is AI Arena for?",
+    docPurposeBody:
+      "AI Arena is a laboratory for philosophical, scientific, and analytical exploration. Instead of relying on a single output, the orchestrator frames a topic, queries multiple models in parallel, raises critical challenges, and produces a synthesis mapping agreements, tensions, and argumentative boundaries.",
+    docModesTitle: "Available interaction modes",
+    docModesDebate:
+      "Multi-perspective debate: 2 to 5 models respond in parallel across distinct analytical lenses (empirical, conceptual, historical/systemic, critical, forward-looking). The orchestrator can run 0, 1, or 2 challenge rounds before synthesis.",
+    docModesDialogue:
+      "Dialogue mode: pairs 2 distinct AIs on a theme for 2 to 5 exchange turns per model, capped at 2 short sentences per reply for concise, token-efficient conversation.",
+    docControlsTitle: "Language, timeouts, and resilience",
+    docControlsBody:
+      "The interface supports French, English, German, and Spanish, while model outputs automatically match the language of your submitted topic. You can configure orchestrator and participant timeouts, toggle automatic or manual free-model selection, track token usage, and reload or delete saved debates.",
+    docSecurityTitle: "API key security and encryption",
+    docSecurityBody:
+      "Your API keys are encrypted server-side using AES-256-GCM (random initialization vector and authentication tag) before being stored in Supabase's user_api_keys table protected by Row Level Security (RLS).",
   },
   de: {
     appTitle: "AI Arena",
     connectedAs: "Angemeldet als",
     logout: "Abmelden",
     profileLink: "Profil",
+    docLink: "Dokumentation",
     guideLink: "Anleitung kostenlose API-Keys",
     guideShortLink: "Schritt-für-Schritt-Hilfe",
     profileTitle: "Profil & API-Keys",
     profileSubtitle:
-      "Verwalte deine API-Keys und verfolge dein Token-Volumen.",
+      "Verwalte deine verschlüsselten API-Keys und verfolge dein Token-Volumen.",
+    encryptionBadge: "AES-256-GCM-Verschlüsselung in Supabase",
     tokenBudgetLabel: "Zugewiesenes Token-Volumen (Session-Tracking)",
     tokensUsedLabel: "Verbrauchte Tokens",
     tokensRemainingLabel: "Verbleibende Tokens",
     tokensCallBadge: (n) => `${n} Tokens`,
     resetTokenCounterBtn: "Zähler zurücksetzen",
     saveProfileBtn: "Profil speichern",
-    profileSavedMsg: "Profileinstellungen gespeichert.",
+    profileSavedMsg: "Einstellungen gespeichert und Keys in Supabase verschlüsselt.",
     apiKeysTitle: "Meine kostenlosen API-Keys",
     geminiKeyLabel: "Google AI Studio Key (Gemini)",
     openrouterKeyLabel: "OpenRouter Key",
     saveKeysBtn: "Keys speichern",
-    keysSavedMsg: "API-Keys im Browser gespeichert.",
+    keysSavedMsg: "API-Keys verschlüsselt und gespeichert.",
     historyTitle: "Gespeicherte Debatten",
     noHistory: "Noch keine gespeicherten Debatten.",
     clickToLoad: "Zum Laden klicken",
@@ -389,29 +442,48 @@ export const UI_TEXT: Record<
     guideTipTitle: "Praxistipp",
     guideTipBody:
       "Kostenlose Modelle können Lastspitzen oder Tageslimits (429 free-models-per-day) erreichen: Der Orchestrator verarbeitet Timeouts und wechselt bei Bedarf automatisch den Engine-Pfad.",
+    docPageTitle: "Dokumentation — AI Arena",
+    docPageSubtitle:
+      "Architektur, Orchestrierungsmodi, Parameter und Sicherheit der API-Keys.",
+    docPurposeTitle: "Wozu dient AI Arena?",
+    docPurposeBody:
+      "AI Arena ist eine Plattform für philosophische, wissenschaftliche und analytische Untersuchungen. Statt einer Einzelantwort strukturiert der Orchestrator das Thema, lässt mehrere Modelle parallel argumentieren, stellt kritische Rückfragen und erstellt eine Synthese über Übereinstimmungen, Spannungen und Grenzen.",
+    docModesTitle: "Verfügbare Interaktionsmodi",
+    docModesDebate:
+      "Multi-Perspektiven-Debatte: 2 bis 5 Modelle antworten parallel aus unterschiedlichen Blickwinkeln (empirisch, konzeptionell, historisch/systemisch, kritisch, zukunftsorientiert). Der Orchestrator kann 0, 1 oder 2 Rückfragerunden durchführen.",
+    docModesDialogue:
+      "Dialogmodus: lässt 2 unterschiedliche KIs über 2 bis 5 Austauschrunden pro Modell miteinander sprechen, begrenzt auf maximal 2 kurze Sätze pro Beitrag für kompakte und tokensparende Dialoge.",
+    docControlsTitle: "Sprache, Timeouts und Ausfallsicherheit",
+    docControlsBody:
+      "Die Benutzeroberfläche unterstützt Französisch, Englisch, Deutsch und Spanisch, während KI-Antworten automatisch der Sprache des eingegebenen Themas folgen. Timeouts für Orchestrator und Teilnehmer, automatische oder manuelle Modellauswahl, Token-Tracking sowie Laden und Löschen gespeicherter Debatten sind direkt integriert.",
+    docSecurityTitle: "Sicherheit und Verschlüsselung der API-Keys",
+    docSecurityBody:
+      "API-Keys werden serverseitig mit AES-256-GCM (zufälliger Initialisierungsvektor und Authentifizierungs-Tag) verschlüsselt und in der durch Row Level Security (RLS) geschützten Supabase-Tabelle user_api_keys gespeichert.",
   },
   es: {
     appTitle: "AI Arena",
     connectedAs: "Conectado como",
     logout: "Cerrar sesión",
     profileLink: "Perfil",
+    docLink: "Documentación",
     guideLink: "Guía claves API gratuitas",
     guideShortLink: "Ayuda paso a paso",
     profileTitle: "Perfil y Claves API",
     profileSubtitle:
-      "Gestiona tus claves API y sigue tu volumen de tokens.",
+      "Gestiona tus claves API cifradas y sigue tu volumen de tokens.",
+    encryptionBadge: "Cifrado AES-256-GCM en Supabase",
     tokenBudgetLabel: "Volumen de tokens asignado (seguimiento de sesión)",
     tokensUsedLabel: "Tokens consumidos",
     tokensRemainingLabel: "Tokens restantes",
     tokensCallBadge: (n) => `${n} tokens`,
     resetTokenCounterBtn: "Reiniciar contador",
     saveProfileBtn: "Guardar perfil",
-    profileSavedMsg: "Ajustes del perfil guardados.",
+    profileSavedMsg: "Ajustes guardados y claves cifradas en Supabase.",
     apiKeysTitle: "Mis claves API gratuitas",
     geminiKeyLabel: "Clave Google AI Studio (Gemini)",
     openrouterKeyLabel: "Clave OpenRouter",
     saveKeysBtn: "Guardar claves",
-    keysSavedMsg: "Claves API guardadas en tu navegador.",
+    keysSavedMsg: "Claves API cifradas y guardadas.",
     historyTitle: "Debates guardados",
     noHistory: "Aún no hay debates guardados.",
     clickToLoad: "Clic para cargar",
@@ -489,5 +561,22 @@ export const UI_TEXT: Record<
     guideTipTitle: "Consejo práctico",
     guideTipBody:
       "Los modelos gratuitos pueden sufrir picos de carga o límites diarios (429 free-models-per-day): el orquestador gestiona los timeouts y cambia automáticamente de motor cuando es necesario.",
+    docPageTitle: "Documentación — AI Arena",
+    docPageSubtitle:
+      "Arquitectura, modos de orquestación, controles y seguridad de las claves API.",
+    docPurposeTitle: "¿Para qué sirve AI Arena?",
+    docPurposeBody:
+      "AI Arena es un laboratorio de exploración filosófica, científica y analítica. En lugar de depender de una sola respuesta, el orquestador encuadra un tema, consulta varios modelos en paralelo, plantea réplicas críticas y redacta una síntesis sobre acuerdos, tensiones y límites argumentativos.",
+    docModesTitle: "Modos de interacción disponibles",
+    docModesDebate:
+      "Debate multiperspectiva: entre 2 y 5 modelos responden en paralelo desde distintos enfoques (empírico, conceptual, histórico/sistémico, crítico, prospectivo). El orquestador puede ejecutar 0, 1 o 2 réplicas antes de la síntesis.",
+    docModesDialogue:
+      "Modo Diálogo: enfrenta o hace dialogar a 2 IA distintas sobre un tema durante 2 a 5 turnos por modelo, limitando cada réplica a 2 frases breves para lograr un intercambio ágil y con bajo consumo de tokens.",
+    docControlsTitle: "Idioma, timeouts y resiliencia",
+    docControlsBody:
+      "La interfaz está disponible en francés, inglés, alemán y español, mientras que las respuestas de las IA adoptan automáticamente el idioma del tema introducido. Puedes ajustar los timeouts del orquestador y los participantes, elegir entre selección automática o manual de modelos gratuitos, controlar el consumo de tokens y cargar o eliminar debates guardados.",
+    docSecurityTitle: "Seguridad y cifrado de claves API",
+    docSecurityBody:
+      "Tus claves API se cifran en el servidor mediante AES-256-GCM (vector de inicialización aleatorio y etiqueta de autenticación) antes de guardarse en la tabla user_api_keys de Supabase protegida por Row Level Security (RLS).",
   },
 };

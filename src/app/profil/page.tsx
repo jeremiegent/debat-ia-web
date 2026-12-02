@@ -14,6 +14,7 @@ export default function ProfilPage() {
   const [tokenBudget, setTokenBudget] = useState<number>(100000);
   const [tokensUsed, setTokensUsed] = useState<number>(0);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
 
   useEffect(() => {
@@ -21,8 +22,6 @@ export default function ProfilPage() {
     if (savedLang && savedLang in UI_TEXT) {
       setUiLang(savedLang);
     }
-    setGeminiKey(localStorage.getItem("debat_gemini_key") || "");
-    setOpenrouterKey(localStorage.getItem("debat_openrouter_key") || "");
 
     const savedBudget = Number(localStorage.getItem("debat_token_budget"));
     if (!Number.isNaN(savedBudget) && savedBudget > 0) {
@@ -33,20 +32,73 @@ export default function ProfilPage() {
       setTokensUsed(savedUsed);
     }
 
-    supabase.auth.getUser().then(({ data }) => {
+    supabase.auth.getUser().then(async ({ data }) => {
       setUserEmail(data.user?.email ?? null);
+      if (data.user) {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const token = sessionData.session?.access_token;
+        if (token) {
+          const res = await fetch("/api/keys", {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (res.ok) {
+            const keysData = await res.json();
+            setGeminiKey(keysData.geminiKey || "");
+            setOpenrouterKey(keysData.openrouterKey || "");
+            localStorage.setItem("debat_gemini_key", keysData.geminiKey || "");
+            localStorage.setItem("debat_openrouter_key", keysData.openrouterKey || "");
+            return;
+          }
+        }
+      }
+      setGeminiKey(localStorage.getItem("debat_gemini_key") || "");
+      setOpenrouterKey(localStorage.getItem("debat_openrouter_key") || "");
     });
   }, []);
 
   const t = UI_TEXT[uiLang];
   const tokensRemaining = Math.max(0, tokenBudget - tokensUsed);
 
-  function handleSaveAll(e: React.FormEvent) {
+  async function handleSaveAll(e: React.FormEvent) {
     e.preventDefault();
-    localStorage.setItem("debat_gemini_key", geminiKey.trim());
-    localStorage.setItem("debat_openrouter_key", openrouterKey.trim());
-    localStorage.setItem("debat_token_budget", String(Math.max(1000, tokenBudget)));
-    setSavedMsg(`${t.keysSavedMsg} ${t.profileSavedMsg}`);
+    setErrorMsg(null);
+    setSavedMsg(null);
+
+    const cleanGemini = geminiKey.trim();
+    const cleanOpenRouter = openrouterKey.trim();
+    const cleanBudget = Math.max(1000, tokenBudget);
+
+    localStorage.setItem("debat_gemini_key", cleanGemini);
+    localStorage.setItem("debat_openrouter_key", cleanOpenRouter);
+    localStorage.setItem("debat_token_budget", String(cleanBudget));
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData.session?.access_token;
+
+    if (!accessToken) {
+      setErrorMsg(t.errSessionExpired);
+      return;
+    }
+
+    const res = await fetch("/api/keys", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({
+        geminiKey: cleanGemini,
+        openrouterKey: cleanOpenRouter,
+      }),
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      setErrorMsg(data.error || "Erreur lors du chiffrement / enregistrement.");
+      return;
+    }
+
+    setSavedMsg(t.profileSavedMsg);
   }
 
   function handleResetCounter() {
@@ -66,6 +118,12 @@ export default function ProfilPage() {
             </p>
           </div>
           <div className="flex items-center gap-3">
+            <Link
+              href="/documentation"
+              className="text-xs text-slate-300 hover:text-white underline"
+            >
+              {t.docLink}
+            </Link>
             <Link
               href="/guide-cles"
               className="text-xs text-indigo-400 hover:text-indigo-300 underline"
@@ -121,8 +179,13 @@ export default function ProfilPage() {
           onSubmit={handleSaveAll}
           className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-5"
         >
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold">{t.apiKeysTitle}</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <h2 className="text-base font-semibold">{t.apiKeysTitle}</h2>
+              <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-emerald-950/60 text-emerald-300 border border-emerald-800/60">
+                {t.encryptionBadge}
+              </span>
+            </div>
             <Link
               href="/guide-cles"
               className="text-xs text-indigo-400 hover:text-indigo-300 underline"
@@ -180,6 +243,7 @@ export default function ProfilPage() {
           </button>
 
           {savedMsg && <p className="text-xs text-emerald-400">{savedMsg}</p>}
+          {errorMsg && <p className="text-xs text-rose-400">{errorMsg}</p>}
         </form>
       </div>
     </main>

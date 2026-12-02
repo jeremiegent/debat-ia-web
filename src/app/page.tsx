@@ -122,10 +122,30 @@ export default function HomePage() {
       setTokensUsed(savedUsed);
     }
 
-    supabase.auth.getUser().then(({ data }) => {
+    supabase.auth.getUser().then(async ({ data }) => {
       setUser(data.user ?? null);
       setLoadingAuth(false);
-      if (data.user) loadHistory();
+      if (data.user) {
+        loadHistory();
+        const { data: sessionData } = await supabase.auth.getSession();
+        const accessToken = sessionData.session?.access_token;
+        if (accessToken) {
+          const res = await fetch("/api/keys", {
+            headers: { Authorization: `Bearer ${accessToken}` },
+          });
+          if (res.ok) {
+            const keysJson = await res.json();
+            if (keysJson.geminiKey) {
+              setGeminiKey(keysJson.geminiKey);
+              localStorage.setItem("debat_gemini_key", keysJson.geminiKey);
+            }
+            if (keysJson.openrouterKey) {
+              setOpenrouterKey(keysJson.openrouterKey);
+              localStorage.setItem("debat_openrouter_key", keysJson.openrouterKey);
+            }
+          }
+        }
+      }
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -371,10 +391,6 @@ export default function HomePage() {
       setErrorMsg(t.errMissingTopic);
       return;
     }
-    if (!geminiKey.trim() || !openrouterKey.trim()) {
-      setErrorMsg(t.errMissingKeys);
-      return;
-    }
 
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData.session?.access_token;
@@ -548,7 +564,12 @@ export default function HomePage() {
       loadHistory();
     } catch (err: unknown) {
       setParticipants((prev) => prev.map((c) => ({ ...c, loading: false })));
-      setErrorMsg(err instanceof Error ? err.message : "Erreur pendant l'orchestration.");
+      const msg = err instanceof Error ? err.message : "Erreur pendant l'orchestration.";
+      if (msg.includes("clés Gemini et OpenRouter")) {
+        setErrorMsg(t.errMissingKeys);
+      } else {
+        setErrorMsg(msg);
+      }
     } finally {
       setRunning(false);
     }
@@ -670,6 +691,12 @@ export default function HomePage() {
               </span>
             </div>
             {langSwitcher}
+            <Link
+              href="/documentation"
+              className="rounded-lg border border-slate-700 px-3.5 py-1.5 text-sm text-slate-200 hover:bg-slate-900 transition"
+            >
+              {t.docLink}
+            </Link>
             <Link
               href="/profil"
               className="rounded-lg border border-indigo-700/60 bg-indigo-950/40 px-3.5 py-1.5 text-sm text-indigo-300 hover:bg-indigo-900/50 transition"
