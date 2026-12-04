@@ -4,12 +4,23 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { UI_TEXT, type UiLang } from "@/lib/i18n";
+import {
+  KNOWLEDGE_TAXONOMY,
+  buildSurpriseConfig,
+  getDomainLabel,
+  getSubdomainLabel,
+  normalizeDomainId,
+  normalizeSubdomainId,
+} from "@/lib/taxonomy";
 import { ArenaBackdrop } from "@/components/ArenaBackdrop";
 import type { User } from "@supabase/supabase-js";
 
 interface DebateRecord {
   id: string;
   topic: string;
+  domain_id?: string | null;
+  subdomain_id?: string | null;
+  orchestrator_model?: string | null;
   mode?: "debate" | "dialogue";
   status: string;
   consensus_summary: string | null;
@@ -24,6 +35,9 @@ interface ParticipantCard {
   turn1Tokens: number | null;
   turn2: string | null;
   turn2Tokens: number | null;
+  persuasionScore: number | null;
+  isWinner: boolean;
+  judgeRationale: string | null;
   loading: boolean;
 }
 
@@ -45,13 +59,26 @@ interface StoredMessage {
   content: string;
 }
 
+interface EvaluationResultItem {
+  participantIndex?: number;
+  participant_model: string;
+  participant_label?: string;
+  participantLabel?: string;
+  persuasion_score?: number;
+  persuasionScore?: number;
+  is_winner?: boolean;
+  isWinner?: boolean;
+  judge_rationale?: string | null;
+  judgeRationale?: string | null;
+}
+
 export default function HomePage() {
   const supabase = createClient();
 
   const [uiLang, setUiLang] = useState<UiLang>("fr");
   const t = UI_TEXT[uiLang];
 
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<User null |>(null);
   const [loadingAuth, setLoadingAuth] = useState(true);
 
   const [email, setEmail] = useState("");
@@ -67,6 +94,12 @@ export default function HomePage() {
   const [tokenBudget, setTokenBudget] = useState<number>(100000);
   const [tokensUsed, setTokensUsed] = useState<number>(0);
 
+  const initialDomain = KNOWLEDGE_TAXONOMY[0];
+  const [domainId, setDomainId] = useState<string>(initialDomain.id);
+  const [subdomainId, setSubdomainId] = useState<string>(
+    initialDomain.subdomains[0].id
+  );
+
   const [mode, setMode] = useState<"debate" | "dialogue">("debate");
   const [participantCount, setParticipantCount] = useState<number>(3);
   const [challengeCount, setChallengeCount] = useState<number>(1);
@@ -75,6 +108,9 @@ export default function HomePage() {
   const [availableGeminiModels, setAvailableGeminiModels] = useState<string[]>([]);
   const [availableOpenRouterModels, setAvailableOpenRouterModels] = useState<string[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);
+
+  const [orchestratorSelectionMode, setOrchestratorSelectionMode] = useState<"auto" | "manual">("auto");
+  const [orchestratorModel, setOrchestratorModel] = useState<string>("");
 
   const [modelSelectionMode, setModelSelectionMode] = useState<"auto" | "manual">("auto");
   const [selectedModels, setSelectedModels] = useState<string[]>([]);
@@ -92,12 +128,51 @@ export default function HomePage() {
   const [framingTokens, setFramingTokens] = useState<number | null>(null);
   const [participants, setParticipants] = useState<ParticipantCard[]>([]);
   const [dialogueEntries, setDialogueEntries] = useState<DialogueEntry[]>([]);
+  const [dialogueEvaluations, setDialogueEvaluations] = useState<
+    Array<{
+      model: string;
+      score: number;
+      isWinner: boolean;
+      rationale: string;
+    }>
+  >([]);
   const [followUp, setFollowUp] = useState<string | null>(null);
   const [followUpTokens, setFollowUpTokens] = useState<number | null>(null);
   const [summary, setSummary] = useState<string | null>(null);
   const [summaryTokens, setSummaryTokens] = useState<number | null>(null);
 
   const [history, setHistory] = useState<DebateRecord[]>([]);
+
+  const currentDomainDef =
+    KNOWLEDGE_TAXONOMY.find((d) => d.id === domainId) ?? KNOWLEDGE_TAXONOMY[0];
+
+  function handleDomainChange(nextDomainId: string) {
+    setDomainId(nextDomainId);
+    const nextSub = normalizeSubdomainId(nextDomainId, subdomainId);
+    setSubdomainId(nextSub);
+  }
+
+  function handleSurpriseMe() {
+    setErrorMsg(null);
+    const surprise = buildSurpriseConfig(
+      availableGeminiModels,
+      availableOpenRouterModels
+    );
+    setDomainId(surprise.domainId);
+    setSubdomainId(surprise.subdomainId);
+    setTopic(surprise.topic);
+    setMode(surprise.mode);
+    setParticipantCount(surprise.participantCount);
+    setDialogueTurns(surprise.dialogueTurns);
+    setOrchestratorSelectionMode(surprise.orchestratorSelectionMode);
+    if (surprise.orchestratorModel) {
+      setOrchestratorModel(surprise.orchestratorModel);
+    }
+    setModelSelectionMode(surprise.modelSelectionMode);
+    if (surprise.selectedModels.length > 0) {
+      setSelectedModels(surprise.selectedModels);
+    }
+  }
 
   async function refreshLiveModels(
     accessToken?: string,
@@ -137,6 +212,14 @@ export default function HomePage() {
       setAvailableGeminiModels(gList);
       setAvailableOpenRouterModels(oList);
 
+      const orchOptions = [
+        ...gList.map((m) => `google:${m}`),
+        ...oList.map((m) => `openrouter:${m}`),
+      ];
+      if (orchOptions.length > 0 && !orchestratorModel) {
+        setOrchestratorModel(orchOptions[0]);
+      }
+
       setSelectedModels((prev) => {
         const pool = oList.length > 0 ? oList : gList;
         if (pool.length === 0) return prev;
@@ -163,12 +246,12 @@ export default function HomePage() {
       try {
         keysJson = rawText ? JSON.parse(rawText) : {};
       } catch {
-        keysJson = { error: rawText || `Réponse non-JSON (HTTP ${res.status})` };
+        keysJson = { error: rawText || `RÃ©ponse non-JSON (HTTP ${res.status})` };
       }
 
       if (!res.ok) {
         setErrorMsg(
-          `[GET /api/keys · HTTP ${res.status}] ${
+          `[GET /api/keys Â· HTTP ${res.status}] ${
             typeof keysJson.error === "string"
               ? keysJson.error
               : "Erreur de synchronisation du profil."
@@ -203,7 +286,7 @@ export default function HomePage() {
 
       await refreshLiveModels(accessToken, gKey, oKey);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Erreur réseau";
+      const msg = err instanceof Error ? err.message : "Erreur rÃ©seau";
       setErrorMsg(`[GET /api/keys] ${msg}`);
     }
   }
@@ -287,7 +370,9 @@ export default function HomePage() {
   async function loadHistory() {
     const { data } = await supabase
       .from("debates")
-      .select("id, topic, mode, status, consensus_summary, created_at")
+      .select(
+        "id, topic, domain_id, subdomain_id, orchestrator_model, mode, status, consensus_summary, created_at"
+      )
       .order("created_at", { ascending: false })
       .limit(15);
     if (data) setHistory(data);
@@ -298,6 +383,7 @@ export default function HomePage() {
     setEngineNotice(null);
     setProgressLabel(null);
     setDialogueEntries([]);
+    setDialogueEvaluations([]);
     setParticipants([]);
 
     const { data: sessionData } = await supabase.auth.getSession();
@@ -329,6 +415,7 @@ export default function HomePage() {
 
       const loadedDebate: DebateRecord = data.debate || item;
       const msgs: StoredMessage[] = data.messages || [];
+      const evals: EvaluationResultItem[] = data.evaluations || [];
       const orchMsgs = msgs.filter((m) => m.speaker_role === "orchestrator");
 
       const partMsgs = msgs.filter((m) => m.speaker_role.startsWith("participant_"));
@@ -346,6 +433,9 @@ export default function HomePage() {
       setMode(inferredDialogue ? "dialogue" : "debate");
       setActiveDebateId(loadedDebate.id);
       setTopic(loadedDebate.topic);
+      const normDom = normalizeDomainId(loadedDebate.domain_id);
+      setDomainId(normDom);
+      setSubdomainId(normalizeSubdomainId(normDom, loadedDebate.subdomain_id));
       setFraming(orchMsgs[0]?.content ?? null);
       setFramingTokens(null);
       setSummary(loadedDebate.consensus_summary ?? null);
@@ -370,6 +460,15 @@ export default function HomePage() {
         });
         setDialogueEntries(restoredDialogue);
 
+        setDialogueEvaluations(
+          evals.map((ev) => ({
+            model: ev.participant_model,
+            score: Number(ev.persuasion_score ?? ev.persuasionScore ?? 0),
+            isWinner: Boolean(ev.is_winner ?? ev.isWinner),
+            rationale: ev.judge_rationale ?? ev.judgeRationale ?? "",
+          }))
+        );
+
         const roundsCount = restoredDialogue.reduce(
           (maxR, e) => Math.max(maxR, e.round),
           2
@@ -383,6 +482,7 @@ export default function HomePage() {
         for (const m of partMsgs) {
           const num = parseInt(m.speaker_role.replace("participant_", ""), 10);
           const idx = Number.isNaN(num) ? 0 : num - 1;
+          const matchedEval = evals.find((e) => e.participant_model === m.model_used);
           const existing = map.get(idx) ?? {
             index: idx,
             label: `Participant ${String.fromCharCode(65 + idx)}`,
@@ -391,6 +491,12 @@ export default function HomePage() {
             turn1Tokens: null,
             turn2: null,
             turn2Tokens: null,
+            persuasionScore: matchedEval
+              ? Number(matchedEval.persuasion_score ?? matchedEval.persuasionScore ?? 0)
+              : null,
+            isWinner: Boolean(matchedEval?.is_winner ?? matchedEval?.isWinner),
+            judgeRationale:
+              matchedEval?.judge_rationale ?? matchedEval?.judgeRationale ?? null,
             loading: false,
           };
           existing.modelUsed = m.model_used;
@@ -403,7 +509,7 @@ export default function HomePage() {
         );
       }
     } catch {
-      setErrorMsg("Erreur réseau.");
+      setErrorMsg("Erreur rÃ©seau.");
     }
   }
 
@@ -442,12 +548,13 @@ export default function HomePage() {
         setFraming(null);
         setParticipants([]);
         setDialogueEntries([]);
+        setDialogueEvaluations([]);
         setFollowUp(null);
         setSummary(null);
         setTopic("");
       }
     } catch {
-      setErrorMsg("Erreur réseau lors de la suppression.");
+      setErrorMsg("Erreur rÃ©seau lors de la suppression.");
     }
   }
 
@@ -509,6 +616,7 @@ export default function HomePage() {
     setFraming(null);
     setParticipants([]);
     setDialogueEntries([]);
+    setDialogueEvaluations([]);
     setFollowUp(null);
     setSummary(null);
     setActiveDebateId(null);
@@ -528,10 +636,14 @@ export default function HomePage() {
       body: JSON.stringify({
         step,
         topic: topic.trim(),
+        domainId,
+        subdomainId,
         mode,
         geminiKey: geminiKey.trim(),
         openrouterKey: openrouterKey.trim(),
         participantCount: mode === "dialogue" ? 2 : participantCount,
+        orchestratorSelectionMode,
+        orchestratorModel,
         modelSelectionMode,
         selectedModels: selectedModels.slice(
           0,
@@ -544,7 +656,7 @@ export default function HomePage() {
     });
     const data = await res.json();
     if (!res.ok) {
-      throw new Error(data.error || `Erreur à l'étape ${step}`);
+      throw new Error(data.error || `Erreur Ã  l'Ã©tape ${step}`);
     }
     if (data.notice) {
       setEngineNotice(data.notice);
@@ -553,6 +665,42 @@ export default function HomePage() {
       addTokens(data.tokensUsed);
     }
     return data;
+  }
+
+  function applyEvaluationsToState(rawEvals: EvaluationResultItem[]) {
+    if (!Array.isArray(rawEvals) || rawEvals.length === 0) return;
+
+    setDialogueEvaluations(
+      rawEvals.map((ev) => ({
+        model: ev.participant_model,
+        score: Number(ev.persuasionScore ?? ev.persuasion_score ?? 0),
+        isWinner: Boolean(ev.isWinner ?? ev.is_winner),
+        rationale: String(ev.judgeRationale ?? ev.judge_rationale ?? ""),
+      }))
+    );
+
+    setParticipants((prev) =>
+      prev.map((card, idx) => {
+        const match =
+          rawEvals.find(
+            (ev) =>
+              ev.participantIndex === card.index ||
+              ev.participantIndex === idx
+          ) ?? rawEvals.find((ev) => ev.participant_model === card.modelUsed);
+
+        if (!match) return card;
+        return {
+          ...card,
+          persuasionScore: Number(
+            match.persuasionScore ?? match.persuasion_score ?? 0
+          ),
+          isWinner: Boolean(match.isWinner ?? match.is_winner),
+          judgeRationale: String(
+            match.judgeRationale ?? match.judge_rationale ?? ""
+          ),
+        };
+      })
+    );
   }
 
   async function startDebate(e: React.FormEvent) {
@@ -566,6 +714,7 @@ export default function HomePage() {
     setSummary(null);
     setSummaryTokens(null);
     setDialogueEntries([]);
+    setDialogueEvaluations([]);
     setParticipants([]);
     setActiveDebateId(null);
 
@@ -583,7 +732,7 @@ export default function HomePage() {
 
     setRunning(true);
     try {
-      setProgressLabel("1 — Cadrage...");
+      setProgressLabel("1 â€” Cadrage...");
       const { debateId } = await callStep(accessToken, "create", {});
       setActiveDebateId(debateId);
 
@@ -625,7 +774,17 @@ export default function HomePage() {
           }
         }
 
-        setProgressLabel("Synthèse...");
+        const contributions = [0, 1].map((pIdx) => {
+          const pEntries = collected.filter((c) => c.participantIndex === pIdx);
+          return {
+            participantIndex: pIdx,
+            label: `IA ${pIdx + 1}`,
+            model: pEntries[0]?.modelUsed || "openrouter/free",
+            argumentsText: pEntries.map((e) => e.text).join("\n"),
+          };
+        });
+
+        setProgressLabel("SynthÃ¨se & notation...");
         const sumRes = await callStep(accessToken, "summary", {
           debateId,
           payload: {
@@ -634,10 +793,12 @@ export default function HomePage() {
               speaker: `${c.speaker} (${c.modelUsed})`,
               text: c.text,
             })),
+            contributions,
           },
         });
         setSummary(sumRes.summary);
         setSummaryTokens(sumRes.tokensUsed ?? null);
+        applyEvaluationsToState(sumRes.evaluations ?? []);
       } else {
         const initialCards: ParticipantCard[] = Array.from(
           { length: participantCount },
@@ -652,6 +813,9 @@ export default function HomePage() {
             turn1Tokens: null,
             turn2: null,
             turn2Tokens: null,
+            persuasionScore: null,
+            isWinner: false,
+            judgeRationale: null,
             loading: true,
           })
         );
@@ -681,13 +845,19 @@ export default function HomePage() {
             return {
               index: card.index,
               label: res.label,
+              modelUsed: res.modelUsed as string,
               text: res.text as string,
             };
           })
         );
 
         let lastFollowUp: string | null = null;
-        let lastTurn2: Array<{ label: string; text: string }> = [];
+        let lastTurn2: Array<{
+          index: number;
+          label: string;
+          modelUsed: string;
+          text: string;
+        }> = [];
 
         if (challengeCount >= 1) {
           setProgressLabel(t.followUpTitle);
@@ -726,12 +896,33 @@ export default function HomePage() {
                     : c
                 )
               );
-              return { label: r1.label, text: res.text as string };
+              return {
+                index: r1.index,
+                label: r1.label,
+                modelUsed: (res.modelUsed as string) || r1.modelUsed,
+                text: res.text as string,
+              };
             })
           );
         }
 
-        setProgressLabel(t.summaryTitle);
+        const contributions = turn1Results.map((r1) => {
+          const r2 = lastTurn2.find((t2) => t2.index === r1.index);
+          const combinedText = [
+            `Tour 1 : ${r1.text}`,
+            r2 ? `Tour 2 : ${r2.text}` : "",
+          ]
+            .filter(Boolean)
+            .join("\n");
+          return {
+            participantIndex: r1.index,
+            label: r1.label,
+            model: r2?.modelUsed || r1.modelUsed,
+            argumentsText: combinedText,
+          };
+        });
+
+        setProgressLabel(`${t.summaryTitle} & notation...`);
         const sumRes = await callStep(accessToken, "summary", {
           debateId,
           payload: {
@@ -739,10 +930,12 @@ export default function HomePage() {
             replies1: turn1Results,
             followUp: lastFollowUp,
             replies2: lastTurn2,
+            contributions,
           },
         });
         setSummary(sumRes.summary);
         setSummaryTokens(sumRes.tokensUsed ?? null);
+        applyEvaluationsToState(sumRes.evaluations ?? []);
       }
 
       setProgressLabel(null);
@@ -750,7 +943,7 @@ export default function HomePage() {
     } catch (err: unknown) {
       setParticipants((prev) => prev.map((c) => ({ ...c, loading: false })));
       const msg = err instanceof Error ? err.message : "Erreur pendant l'orchestration.";
-      if (msg.includes("clés Gemini et OpenRouter")) {
+      if (msg.includes("clÃ©s Gemini et OpenRouter")) {
         setErrorMsg(t.errMissingKeys);
       } else {
         setErrorMsg(msg);
@@ -767,6 +960,12 @@ export default function HomePage() {
       ...availableGeminiModels.map((m) => `google/${m}`),
     ])
   );
+  const orchestratorOptions = Array.from(
+    new Set([
+      ...availableGeminiModels.map((m) => `google:${m}`),
+      ...availableOpenRouterModels.map((m) => `openrouter:${m}`),
+    ])
+  );
 
   const langSwitcher = (
     <div className="flex items-center gap-2">
@@ -779,10 +978,10 @@ export default function HomePage() {
         onChange={(e) => handleLangChange(e.target.value as UiLang)}
         className="rounded-lg bg-slate-900/90 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
       >
-        <option value="fr">Français</option>
+        <option value="fr">FranÃ§ais</option>
         <option value="en">English</option>
         <option value="de">Deutsch</option>
-        <option value="es">Español</option>
+        <option value="es">EspaÃ±ol</option>
       </select>
     </div>
   );
@@ -790,7 +989,7 @@ export default function HomePage() {
   if (loadingAuth) {
     return (
       <main className="relative min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
-        <ArenaBackdrop />
+        <ArenaBackdrop/>
         <p className="relative z-10 text-slate-400">...</p>
       </main>
     );
@@ -799,7 +998,7 @@ export default function HomePage() {
   if (!user) {
     return (
       <main className="relative min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
-        <ArenaBackdrop />
+        <ArenaBackdrop/>
         <div className="relative z-10 w-full max-w-md rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-6 space-y-6">
           <div className="flex items-start justify-between gap-2">
             <div>
@@ -916,7 +1115,7 @@ export default function HomePage() {
 
   return (
     <main className="relative min-h-screen bg-slate-950 text-slate-100 p-6 md:p-10">
-      <ArenaBackdrop />
+      <ArenaBackdrop/>
       <div className="relative z-10 max-w-6xl mx-auto space-y-8">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-5">
           <div>
@@ -936,16 +1135,13 @@ export default function HomePage() {
               </span>
             </div>
             {langSwitcher}
-            <Link
-              href="/documentation"
-              className="rounded-lg border border-slate-700 bg-slate-900/90 px-3.5 py-1.5 text-sm text-slate-200 hover:bg-slate-800 transition"
-            >
+            <Link className="rounded-lg border border-amber-600/60 bg-amber-950/50 px-3.5 py-1.5 text-sm text-amber-300 hover:bg-amber-900/60 transition" href="/hall-of-fame">
+              Hall of Fame
+            </Link>
+            <Link className="rounded-lg border border-slate-700 bg-slate-900/90 px-3.5 py-1.5 text-sm text-slate-200 hover:bg-slate-800 transition" href="/documentation">
               {t.docLink}
             </Link>
-            <Link
-              href="/profil"
-              className="rounded-lg border border-indigo-700/60 bg-indigo-950/60 px-3.5 py-1.5 text-sm text-indigo-300 hover:bg-indigo-900/60 transition"
-            >
+            <Link className="rounded-lg border border-indigo-700/60 bg-indigo-950/60 px-3.5 py-1.5 text-sm text-indigo-300 hover:bg-indigo-900/60 transition" href="/profil">
               {t.profileLink}
             </Link>
             <button
@@ -967,6 +1163,12 @@ export default function HomePage() {
                 <ul className="space-y-2">
                   {history.map((item) => {
                     const isSelected = activeDebateId === item.id;
+                    const domLabel = item.domain_id
+                      ? getDomainLabel(item.domain_id)
+                      : null;
+                    const subLabel = item.subdomain_id
+                      ? getSubdomainLabel(item.domain_id, item.subdomain_id)
+                      : null;
                     return (
                       <li
                         key={item.id}
@@ -984,9 +1186,15 @@ export default function HomePage() {
                           <p className="font-medium text-slate-200 line-clamp-2">
                             {item.topic}
                           </p>
+                          {(domLabel || subLabel) && (
+                            <p className="text-[11px] text-indigo-300/90">
+                              {domLabel}
+                              {subLabel ? ` Â· ${subLabel}` : ""}
+                            </p>
+                          )}
                           <p className="text-slate-400">
-                            {item.mode === "dialogue" ? t.modeDialogue : t.modeDebate} ·{" "}
-                            {t.statusLabel} : {item.status} · {t.clickToLoad}
+                            {item.mode === "dialogue" ? t.modeDialogue : t.modeDebate} Â·{" "}
+                            {t.statusLabel} : {item.status} Â· {t.clickToLoad}
                           </p>
                         </button>
                         <button
@@ -997,7 +1205,7 @@ export default function HomePage() {
                           aria-label={t.deleteDebateTitle}
                           className="shrink-0 rounded px-2 py-1 text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 disabled:opacity-40 transition cursor-pointer"
                         >
-                          ✕
+                          âœ•
                         </button>
                       </li>
                     );
@@ -1014,7 +1222,15 @@ export default function HomePage() {
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="font-medium text-base">{t.newTopicTitle}</h2>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleSurpriseMe}
+                    disabled={running}
+                    className="rounded-lg border border-amber-500/60 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 px-3 py-1 text-xs font-medium disabled:opacity-50 transition cursor-pointer"
+                  >
+                    Surprends-moi
+                  </button>
                   <label htmlFor="modeSelect" className="text-xs text-slate-400">
                     {t.modeLabel}
                   </label>
@@ -1027,6 +1243,52 @@ export default function HomePage() {
                   >
                     <option value="debate">{t.modeDebate}</option>
                     <option value="dialogue">{t.modeDialogue}</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="domainSelect"
+                    className="block text-xs text-slate-400 mb-1"
+                  >
+                    Domaine
+                  </label>
+                  <select
+                    id="domainSelect"
+                    value={domainId}
+                    onChange={(e) => handleDomainChange(e.target.value)}
+                    disabled={running}
+                    className="w-full rounded-lg bg-slate-950/90 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
+                  >
+                    {KNOWLEDGE_TAXONOMY.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="subdomainSelect"
+                    className="block text-xs text-slate-400 mb-1"
+                  >
+                    Sous-domaine
+                  </label>
+                  <select
+                    id="subdomainSelect"
+                    value={subdomainId}
+                    onChange={(e) => setSubdomainId(e.target.value)}
+                    disabled={running}
+                    className="w-full rounded-lg bg-slate-950/90 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
+                  >
+                    {currentDomainDef.subdomains.map((sub) => (
+                      <option key={sub.id} value={sub.id}>
+                        {sub.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -1153,6 +1415,55 @@ export default function HomePage() {
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-slate-800/80 pt-3">
+                <div>
+                  <label
+                    htmlFor="orchModeSelect"
+                    className="block text-xs text-slate-400 mb-1"
+                  >
+                    Orchestrateur
+                  </label>
+                  <select
+                    id="orchModeSelect"
+                    value={orchestratorSelectionMode}
+                    onChange={(e) =>
+                      setOrchestratorSelectionMode(
+                        e.target.value as "auto" | "manual"
+                      )
+                    }
+                    disabled={running}
+                    className="w-full rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 text-xs text-slate-100"
+                  >
+                    <option value="auto">Automatique (dynamique)</option>
+                    <option value="manual">Choix manuel du LLM orchestrateur</option>
+                  </select>
+                </div>
+
+                {orchestratorSelectionMode === "manual" && (
+                  <div>
+                    <label
+                      htmlFor="orchModelSelect"
+                      className="block text-xs text-slate-400 mb-1"
+                    >
+                      ModÃ¨le orchestrateur
+                    </label>
+                    <select
+                      id="orchModelSelect"
+                      value={orchestratorModel}
+                      onChange={(e) => setOrchestratorModel(e.target.value)}
+                      disabled={running || orchestratorOptions.length === 0}
+                      className="w-full rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 text-xs text-slate-100"
+                    >
+                      {orchestratorOptions.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
               <div className="space-y-2.5 border-t border-slate-800/80 pt-3">
                 <div className="flex items-center justify-between gap-2">
                   <label htmlFor="modelMode" className="block text-xs text-slate-400">
@@ -1164,7 +1475,7 @@ export default function HomePage() {
                     onClick={() => refreshLiveModels()}
                     className="text-[11px] text-indigo-400 hover:text-indigo-300 underline disabled:opacity-50 cursor-pointer"
                   >
-                    {loadingModels ? "Actualisation..." : "Actualiser modèles"}
+                    {loadingModels ? "Actualisation..." : "Actualiser modÃ¨les"}
                   </button>
                 </div>
                 <select
@@ -1283,6 +1594,39 @@ export default function HomePage() {
               </div>
             )}
 
+            {dialogueEvaluations.length > 0 && (
+              <div className="rounded-xl border border-amber-800/50 bg-slate-900/90 backdrop-blur-sm p-5 space-y-3">
+                <h3 className="text-xs uppercase tracking-wider text-amber-300 font-semibold">
+                  Ã‰valuation de force de persuasion (Duel)
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {dialogueEvaluations.map((ev, i) => (
+                    <div
+                      key={`${ev.model}-${i}`}
+                      className="rounded-lg border border-slate-800 bg-slate-950/90 p-3 space-y-1 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-emerald-300 break-all">
+                          {ev.model}
+                        </span>
+                        <span className="font-semibold text-amber-300 shrink-0">
+                          {ev.score.toFixed(1)} / 100
+                        </span>
+                      </div>
+                      {ev.isWinner && (
+                        <p className="text-[11px] text-amber-300 font-medium">
+                          Meilleure force de persuasion
+                        </p>
+                      )}
+                      {ev.rationale && (
+                        <p className="text-slate-300">{ev.rationale}</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {participants.length > 0 && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {participants.map((card) => {
@@ -1336,6 +1680,24 @@ export default function HomePage() {
                             )}
                           </div>
                           <p className="text-sm whitespace-pre-line">{card.turn2}</p>
+                        </div>
+                      )}
+
+                      {card.persuasionScore !== null && (
+                        <div className="border-t border-slate-800 pt-2.5 space-y-1 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="text-amber-300 font-semibold">
+                              Force de persuasion : {card.persuasionScore.toFixed(1)} / 100
+                            </span>
+                            {card.isWinner && (
+                              <span className="rounded bg-amber-500/20 border border-amber-500/50 px-1.5 py-0.5 text-[10px] text-amber-300">
+                                Vainqueur
+                              </span>
+                            )}
+                          </div>
+                          {card.judgeRationale && (
+                            <p className="text-slate-300">{card.judgeRationale}</p>
+                          )}
                         </div>
                       )}
                     </div>

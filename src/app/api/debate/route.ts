@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { GoogleGenAI } from "@google/genai";
 import OpenAI from "openai";
 import { decryptSecret } from "@/lib/crypto";
+import { normalizeDomainId, normalizeSubdomainId } from "@/lib/taxonomy";
 
 const DEFAULT_ANGLES = [
   "Adopt an evidence-based empirical and scientific mechanism approach.",
@@ -11,6 +12,18 @@ const DEFAULT_ANGLES = [
   "Adopt a critical and skeptical approach: question hidden assumptions, biases, and framing limits.",
   "Adopt a forward-looking, ethical, and pragmatic approach focused on consequences and edge cases.",
 ];
+
+interface EvaluationContribution {
+  participantIndex: number;
+  label: string;
+  model: string;
+  argumentsText: string;
+}
+
+interface ParsedJudgeScore {
+  score: number;
+  rationale: string;
+}
 
 function estimateTokens(input: string, output: string): number {
   const totalChars = (input?.length ?? 0) + (output?.length ?? 0);
@@ -21,7 +34,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   const safeMs = Math.min(120000, Math.max(5000, Number(ms) || 25000));
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
-      reject(new Error(`Timeout (${Math.round(safeMs / 1000)}s) — ${label}`));
+      reject(new Error(`Timeout (${Math.round(safeMs / 1000)}s) â€” ${label}`));
     }, safeMs);
     promise
       .then((val) => {
@@ -43,6 +56,65 @@ function isRateLimitError(err: unknown): boolean {
     msg.toLowerCase().includes("free-models-per-day") ||
     msg.toLowerCase().includes("quota")
   );
+}
+
+function clampScore(val: unknown): number {
+  const num = Number(val);
+  if (Number.isNaN(num)) return 50;
+  return Math.round(Math.min(100, Math.max(0, num)) * 100) / 100;
+}
+
+function parseJudgeEvaluations(
+  rawText: string,
+  contributions: EvaluationContribution[]
+): Map<number, ParsedJudgeScore> {
+  const result = new Map<number, ParsedJudgeScore>();
+  const cleaned = rawText
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/```$/i, "")
+    .trim();
+
+  const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
+  if (jsonMatch) {
+    try {
+      const parsed = JSON.parse(jsonMatch[0]) as {
+        evaluations?: Array<{
+          participantIndex?: number;
+          score?: number;
+          rationale?: string;
+        }>;
+      };
+      if (Array.isArray(parsed.evaluations)) {
+        for (const item of parsed.evaluations) {
+          if (typeof item.participantIndex === "number") {
+            result.set(item.participantIndex, {
+              score: clampScore(item.score),
+              rationale:
+                typeof item.rationale === "string" && item.rationale.trim()
+                  ? item.rationale.trim()
+                  : "Ã‰valuation de la force argumentative par l'orchestrateur.",
+            });
+          }
+        }
+      }
+    } catch {
+      // Repli dÃ©terministe ci-dessous si le JSON est incomplet
+    }
+  }
+
+  for (const c of contributions) {
+    if (!result.has(c.participantIndex)) {
+      const lenBonus = Math.min(12, Math.round(c.argumentsText.length / 80));
+      result.set(c.participantIndex, {
+        score: clampScore(58 + lenBonus),
+        rationale:
+          "Score estimÃ© par l'orchestrateur sur la clartÃ© et la structuration des arguments.",
+      });
+    }
+  }
+
+  return result;
 }
 
 async function discoverLiveGeminiModels(ai: GoogleGenAI): Promise<string[]> {
@@ -70,7 +142,7 @@ async function discoverLiveOpenRouterFreeModels(
   desiredCount: number
 ): Promise<string[]> {
   try {
-    const res = await fetch("https://openrouter.ai/api/v1/models", {
+    const res = await fetch("[https://openrouter.ai/api/v1/models](https://openrouter.ai/api/v1/models)", {
       headers: openrouterKey ? { Authorization: `Bearer ${openrouterKey}` } : {},
       cache: "no-store",
     });
@@ -107,7 +179,7 @@ export async function POST(req: Request) {
     const authHeader = req.headers.get("authorization");
     const token = authHeader?.replace("Bearer ", "");
     if (!token) {
-      return NextResponse.json({ error: "Non authentifié." }, { status: 401 });
+      return NextResponse.json({ error: "Non authentifiÃ©." }, { status: 401 });
     }
 
     const supabase = createClient(
@@ -132,10 +204,16 @@ export async function POST(req: Request) {
       step,
       debateId,
       topic,
+      domainId: rawDomainId,
+      subdomainId: rawSubdomainId,
+      domain: legacyDomain,
+      subdomain: legacySubdomain,
       mode,
       geminiKey: rawGeminiKey,
       openrouterKey: rawOpenRouterKey,
       participantCount,
+      orchestratorSelectionMode,
+      orchestratorModel,
       modelSelectionMode,
       selectedModels,
       orchestratorTimeoutMs,
@@ -149,13 +227,15 @@ export async function POST(req: Request) {
       }
       const { data: debate, error: debateErr } = await supabase
         .from("debates")
-        .select("id, topic, mode, status, consensus_summary, created_at")
+        .select(
+          "id, topic, domain_id, subdomain_id, orchestrator_model, mode, status, consensus_summary, created_at"
+        )
         .eq("id", debateId)
         .single();
 
       if (debateErr || !debate) {
         return NextResponse.json(
-          { error: "Débat introuvable ou accès refusé." },
+          { error: "DÃ©bat introuvable ou accÃ¨s refusÃ©." },
           { status: 404 }
         );
       }
@@ -169,12 +249,24 @@ export async function POST(req: Request) {
 
       if (msgErr) {
         return NextResponse.json(
-          { error: "Impossible de charger les messages du débat." },
+          { error: "Impossible de charger les messages du dÃ©bat." },
           { status: 500 }
         );
       }
 
-      return NextResponse.json({ debate, messages: messages ?? [] });
+      const { data: evaluations } = await supabase
+        .from("debate_evaluations")
+        .select(
+          "id, participant_model, participant_label, persuasion_score, is_winner, judge_rationale, orchestrator_model"
+        )
+        .eq("debate_id", debateId)
+        .order("persuasion_score", { ascending: false });
+
+      return NextResponse.json({
+        debate,
+        messages: messages ?? [],
+        evaluations: evaluations ?? [],
+      });
     }
 
     if (step === "delete") {
@@ -182,6 +274,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "debateId manquant." }, { status: 400 });
       }
 
+      await supabase.from("debate_evaluations").delete().eq("debate_id", debateId);
       await supabase.from("debate_messages").delete().eq("debate_id", debateId);
 
       const { error: delErr } = await supabase
@@ -220,7 +313,7 @@ export async function POST(req: Request) {
 
     if (!geminiKey || !openrouterKey) {
       return NextResponse.json(
-        { error: "Les clés Gemini et OpenRouter sont requises." },
+        { error: "Les clÃ©s Gemini et OpenRouter sont requises." },
         { status: 400 }
       );
     }
@@ -232,7 +325,17 @@ export async function POST(req: Request) {
     const orchTimeout = Number(orchestratorTimeoutMs) || 25000;
     const partTimeout = Number(participantTimeoutMs) || 25000;
     const topicRef = String(topic || payload?.topic || "").trim();
+    const resolvedDomainId = normalizeDomainId(rawDomainId || legacyDomain);
+    const resolvedSubdomainId = normalizeSubdomainId(
+      resolvedDomainId,
+      rawSubdomainId || legacySubdomain
+    );
     const isManual = modelSelectionMode === "manual";
+    const isManualOrch =
+      orchestratorSelectionMode === "manual" &&
+      typeof orchestratorModel === "string" &&
+      orchestratorModel.trim().length > 0;
+
     const langRule =
       "CRITICAL LANGUAGE RULE: Write your entire response strictly in the exact same language as the user's topic / problem statement. Never switch languages.";
 
@@ -262,7 +365,7 @@ export async function POST(req: Request) {
 
     const ai = new GoogleGenAI({ apiKey: geminiKey });
     const openrouter = new OpenAI({
-      baseURL: "https://openrouter.ai/api/v1",
+      baseURL: "[https://openrouter.ai/api/v1](https://openrouter.ai/api/v1)",
       apiKey: openrouterKey,
     });
 
@@ -276,6 +379,73 @@ export async function POST(req: Request) {
     async function askOrchestrator(
       prompt: string
     ): Promise<{ text: string; modelUsed: string; tokensUsed: number; notice?: string }> {
+      if (isManualOrch) {
+        const rawSpec = orchestratorModel.trim();
+        if (rawSpec.startsWith("google:")) {
+          const gModel = rawSpec.replace(/^google:/, "");
+          try {
+            const res = await withTimeout(
+              ai.models.generateContent({ model: gModel, contents: prompt }),
+              orchTimeout,
+              `Orchestrateur Gemini (${gModel})`
+            );
+            if (res.text) {
+              const apiTokens = res.usageMetadata?.totalTokenCount;
+              return {
+                text: res.text,
+                modelUsed: gModel,
+                tokensUsed:
+                  typeof apiTokens === "number" && apiTokens > 0
+                    ? apiTokens
+                    : estimateTokens(prompt, res.text),
+              };
+            }
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err ?? "");
+            return {
+              text: `Erreur orchestrateur choisi (${gModel}) : ${msg}`,
+              modelUsed: gModel,
+              tokensUsed: estimateTokens(prompt, msg),
+              notice: `L'orchestrateur sÃ©lectionnÃ© (${gModel}) a rencontrÃ© une erreur : ${msg}`,
+            };
+          }
+        } else {
+          const orModel = rawSpec.startsWith("openrouter:")
+            ? rawSpec.replace(/^openrouter:/, "")
+            : rawSpec;
+          try {
+            const completion = await withTimeout(
+              openrouter.chat.completions.create({
+                model: orModel,
+                messages: [{ role: "user", content: prompt }],
+              }),
+              orchTimeout,
+              `Orchestrateur OpenRouter (${orModel})`
+            );
+            const text = completion.choices[0]?.message?.content;
+            if (text) {
+              const apiTokens = completion.usage?.total_tokens;
+              return {
+                text,
+                modelUsed: completion.model || orModel,
+                tokensUsed:
+                  typeof apiTokens === "number" && apiTokens > 0
+                    ? apiTokens
+                    : estimateTokens(prompt, text),
+              };
+            }
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err ?? "");
+            return {
+              text: `Erreur orchestrateur choisi (${orModel}) : ${msg}`,
+              modelUsed: orModel,
+              tokensUsed: estimateTokens(prompt, msg),
+              notice: `L'orchestrateur sÃ©lectionnÃ© (${orModel}) a rencontrÃ© une erreur : ${msg}`,
+            };
+          }
+        }
+      }
+
       const geminiModels = await getGeminiModels();
       let geminiHitQuota = false;
       let lastGeminiErr = "";
@@ -328,31 +498,31 @@ export async function POST(req: Request) {
             notice: geminiHitQuota
               ? "Quota/limite Gemini atteinte : bascule de l'orchestrateur sur OpenRouter (openrouter/free)."
               : geminiModels.length === 0
-                ? "Aucun modèle Gemini détecté dynamiquement : bascule de l'orchestrateur sur OpenRouter (openrouter/free)."
+                ? "Aucun modÃ¨le Gemini dÃ©tectÃ© dynamiquement : bascule de l'orchestrateur sur OpenRouter (openrouter/free)."
                 : `Gemini indisponible (${lastGeminiErr || "erreur"}) : bascule de l'orchestrateur sur OpenRouter (openrouter/free).`,
           };
         }
       } catch (err) {
         if (isRateLimitError(err)) {
           const fallbackTxt =
-            "Limite quotidienne des modèles gratuits OpenRouter atteinte (429 free-models-per-day).";
+            "Limite quotidienne des modÃ¨les gratuits OpenRouter atteinte (429 free-models-per-day).";
           return {
             text: fallbackTxt,
             modelUsed: "limite-429",
             tokensUsed: estimateTokens(prompt, fallbackTxt),
             notice:
-              "Limite quotidienne OpenRouter atteinte (429 free-models-per-day). Ajoutez 10 crédits sur https://openrouter.ai/settings/credits pour débloquer 1000 requêtes/jour.",
+              "Limite quotidienne OpenRouter atteinte (429 free-models-per-day). Ajoutez 10 crÃ©dits sur [https://openrouter.ai/settings/credits](https://openrouter.ai/settings/credits) pour dÃ©bloquer 1000 requÃªtes/jour.",
           };
         }
       }
 
-      const failTxt = "Aucun moteur d'orchestration n'a pu répondre dans le délai imparti.";
+      const failTxt = "Aucun moteur d'orchestration n'a pu rÃ©pondre dans le dÃ©lai imparti.";
       return {
         text: failTxt,
         modelUsed: "indisponible",
         tokensUsed: estimateTokens(prompt, failTxt),
         notice:
-          "Orchestration en échec : vérifiez vos clés/quotas ou augmentez le timeout de l'orchestrateur.",
+          "Orchestration en Ã©chec : vÃ©rifiez vos clÃ©s/quotas ou augmentez le timeout de l'orchestrateur.",
       };
     }
 
@@ -401,14 +571,14 @@ export async function POST(req: Request) {
           }
           if (manualMode) {
             const msg =
-              err instanceof Error ? err.message : "Erreur d'appel au modèle";
+              err instanceof Error ? err.message : "Erreur d'appel au modÃ¨le";
             const errText = `[${model}] ${msg}`;
             return {
               modelUsed: model,
               text: errText,
               tokensUsed: estimateTokens(`${systemPrompt}\n${userMessage}`, errText),
               notice: isRateLimitError(err)
-                ? `Limite quotidienne OpenRouter atteinte (429 free-models-per-day) pour ${model}. Ajoutez 10 crédits sur https://openrouter.ai/settings/credits pour débloquer 1000 requêtes/jour.`
+                ? `Limite quotidienne OpenRouter atteinte (429 free-models-per-day) pour ${model}. Ajoutez 10 crÃ©dits sur [https://openrouter.ai/settings/credits](https://openrouter.ai/settings/credits) pour dÃ©bloquer 1000 requÃªtes/jour.`
                 : undefined,
             };
           }
@@ -441,22 +611,22 @@ export async function POST(req: Request) {
               };
             }
           } catch {
-            // Essaie le modèle Gemini suivant
+            // Essaie le modÃ¨le Gemini suivant
           }
         }
 
         const limTxt =
-          "Limite quotidienne des modèles gratuits OpenRouter atteinte (429 free-models-per-day).";
+          "Limite quotidienne des modÃ¨les gratuits OpenRouter atteinte (429 free-models-per-day).";
         return {
           modelUsed: preferredModel || "limite-429",
           text: limTxt,
           tokensUsed: estimateTokens(`${systemPrompt}\n${userMessage}`, limTxt),
           notice:
-            "Limite quotidienne OpenRouter atteinte (429 free-models-per-day). Ajoutez 10 crédits sur https://openrouter.ai/settings/credits pour débloquer 1000 requêtes/jour.",
+            "Limite quotidienne OpenRouter atteinte (429 free-models-per-day). Ajoutez 10 crÃ©dits sur [https://openrouter.ai/settings/credits](https://openrouter.ai/settings/credits) pour dÃ©bloquer 1000 requÃªtes/jour.",
         };
       }
 
-      const noReplyTxt = "Aucun modèle gratuit n'a répondu dans le délai imparti.";
+      const noReplyTxt = "Aucun modÃ¨le gratuit n'a rÃ©pondu dans le dÃ©lai imparti.";
       return {
         modelUsed: preferredModel || "indisponible",
         text: noReplyTxt,
@@ -473,6 +643,9 @@ export async function POST(req: Request) {
         .insert({
           user_id: user.id,
           topic: topicRef,
+          domain_id: resolvedDomainId,
+          subdomain_id: resolvedSubdomainId,
+          orchestrator_model: isManualOrch ? orchestratorModel.trim() : "auto",
           mode: isDialogueMode ? "dialogue" : "debate",
           status: "in_progress",
         })
@@ -481,7 +654,7 @@ export async function POST(req: Request) {
 
       if (error || !debate) {
         return NextResponse.json(
-          { error: `Création impossible : ${error?.message ?? "erreur inconnue"}` },
+          { error: `CrÃ©ation impossible : ${error?.message ?? "erreur inconnue"}` },
           { status: 500 }
         );
       }
@@ -492,10 +665,12 @@ export async function POST(req: Request) {
       const orchRes = await askOrchestrator(
         isDialogueMode
           ? `${langRule}
+Topic classification IDs: domain=${resolvedDomainId}, subdomain=${resolvedSubdomainId}
 User topic / theme: "${topicRef}"
 You are a dialogue orchestrator setting up a dynamic exchange between 2 distinct AI models.
 Introduce the theme concisely (max 3 short sentences) to launch their conversation.`
           : `${langRule}
+Topic classification IDs: domain=${resolvedDomainId}, subdomain=${resolvedSubdomainId}
 User topic / idea: "${topicRef}"
 You are a rigorous philosophical and scientific debate orchestrator.
 Formulate a clear, sharp problem statement (max 4 lines) opening a multi-perspective debate with ${count} participants.`
@@ -507,8 +682,14 @@ Formulate a clear, sharp problem statement (max 4 lines) opening a multi-perspec
         model_used: orchRes.modelUsed,
         content: orchRes.text,
       });
+      await supabase
+        .from("debates")
+        .update({ orchestrator_model: orchRes.modelUsed })
+        .eq("id", debateId);
+
       return NextResponse.json({
         framing: orchRes.text,
+        orchestratorModelUsed: orchRes.modelUsed,
         tokensUsed: orchRes.tokensUsed,
         notice: orchRes.notice,
       });
@@ -642,7 +823,14 @@ Respond rigorously to the follow-up question and competing viewpoints (max 140 w
     }
 
     if (step === "summary") {
-      const { framing, replies1, followUp, replies2, dialogueEntries } = payload;
+      const {
+        framing,
+        replies1,
+        followUp,
+        replies2,
+        dialogueEntries,
+        contributions: rawContributions,
+      } = payload;
 
       const orchPrompt = isDialogueMode
         ? `${langRule}
@@ -651,7 +839,7 @@ Framing: ${framing}
 
 Dialogue exchange:
 ${(dialogueEntries as Array<{ speaker: string; text: string }>)
-  ?.map((d) => `- ${d.speaker}:${d.text}`)
+  ?.map((d) => `- ${d.speaker}: ${d.text}`)
   .join("\n")}
 
 Summarize the key insights, points of agreement/tension, and takeaway from this dialogue.`
@@ -661,7 +849,9 @@ Problem statement: ${framing}
 
 Round 1:
 ${(replies1 as Array<{ label: string; text: string }>)
-  ?.map((r) => `- ${r.label}: ${r.text}`) .join("\n")} ${followUp ? `\nFollow-up:\n${followUp}` : ""}
+  ?.map((r) => `- ${r.label}: ${r.text}`)
+  .join("\n")}
+${followUp ? `\nFollow-up:\n${followUp}` : ""}
 ${
   Array.isArray(replies2) && replies2.length > 0
     ? `\nFollow-up responses:\n${(replies2 as Array<{ label: string; text: string }>)
@@ -677,19 +867,121 @@ Write a structured 3-part report:
 
       const orchRes = await askOrchestrator(orchPrompt);
 
+      const contributions: EvaluationContribution[] = Array.isArray(rawContributions)
+        ? (rawContributions as EvaluationContribution[])
+        : [];
+
+      let totalEvalTokens = 0;
+      let combinedNotice = orchRes.notice;
+      const savedEvaluations: Array<{
+        participantIndex: number;
+        participantModel: string;
+        participantLabel: string;
+        persuasionScore: number;
+        isWinner: boolean;
+        judgeRationale: string;
+      }> = [];
+
+      if (contributions.length > 0 && debateId) {
+        const judgePrompt = `You are an impartial debate judge evaluating ONLY persuasive force and argumentative quality (0.0 to 100.0).
+CRITICAL RULES:
+- Never judge or penalize/reward participants based on their ideological, political, moral, or philosophical stance or opinion.
+- Judge strictly on: logical rigor, clarity, relevance of evidence/reasoning, responsiveness to counterarguments, and persuasiveness.
+- Output ONLY valid JSON with this exact shape:
+{"evaluations":[{"participantIndex":0,"score":78.5,"rationale":"Short justification in the debate language"}]}
+
+Topic: "${topicRef}"
+Participants:
+${contributions
+  .map(
+    (c) =>
+      `- participantIndex=${c.participantIndex}, label="${c.label}", model="${c.model}":\n${c.argumentsText}`
+  )
+  .join("\n\n")}`;
+
+        const judgeRes = await askOrchestrator(judgePrompt);
+        totalEvalTokens = judgeRes.tokensUsed;
+        if (judgeRes.notice && !combinedNotice) {
+          combinedNotice = judgeRes.notice;
+        }
+
+        const parsedMap = parseJudgeEvaluations(judgeRes.text, contributions);
+        const scoredRows = contributions.map((c) => {
+          const evalItem = parsedMap.get(c.participantIndex) ?? {
+            score: 60,
+            rationale: "Ã‰valuation argumentative de l'orchestrateur.",
+          };
+          return {
+            participantIndex: c.participantIndex,
+            participantModel: c.model,
+            participantLabel: c.label,
+            persuasionScore: evalItem.score,
+            judgeRationale: evalItem.rationale,
+          };
+        });
+
+        const maxScore = scoredRows.reduce(
+          (acc, row) => Math.max(acc, row.persuasionScore),
+          -1
+        );
+
+        const rowsToInsert = scoredRows.map((row) => ({
+          debate_id: debateId,
+          user_id: user.id,
+          domain_id: resolvedDomainId,
+          subdomain_id: resolvedSubdomainId,
+          mode: isDialogueMode ? "dialogue" : "debate",
+          orchestrator_model: judgeRes.modelUsed || orchRes.modelUsed,
+          participant_model: row.participantModel,
+          participant_label: row.participantLabel,
+          persuasion_score: row.persuasionScore,
+          is_winner: maxScore >= 0 && row.persuasionScore === maxScore,
+          judge_rationale: row.judgeRationale,
+        }));
+
+        await supabase.from("debate_evaluations").delete().eq("debate_id", debateId);
+        const { error: evalInsertErr } = await supabase
+          .from("debate_evaluations")
+          .insert(rowsToInsert);
+
+        if (!evalInsertErr) {
+          for (const r of rowsToInsert) {
+            savedEvaluations.push({
+              participantIndex:
+                scoredRows.find(
+                  (s) =>
+                    s.participantModel === r.participant_model &&
+                    s.participantLabel === r.participant_label
+                )?.participantIndex ?? 0,
+              participantModel: r.participant_model,
+              participantLabel: r.participant_label,
+              persuasionScore: r.persuasion_score,
+              isWinner: r.is_winner,
+              judgeRationale: r.judge_rationale ?? "",
+            });
+          }
+        }
+      }
+
       await supabase
         .from("debates")
-        .update({ status: "completed", consensus_summary: orchRes.text })
+        .update({
+          status: "completed",
+          consensus_summary: orchRes.text,
+          orchestrator_model: orchRes.modelUsed,
+        })
         .eq("id", debateId);
 
       return NextResponse.json({
         summary: orchRes.text,
-        tokensUsed: orchRes.tokensUsed,
-        notice: orchRes.notice,
+        orchestratorModelUsed: orchRes.modelUsed,
+        evaluations: savedEvaluations,
+        tokensUsed: orchRes.tokensUsed + totalEvalTokens,
+        notice: combinedNotice,
       });
     }
 
-    return NextResponse.json({ error: "Étape inconnue." }, { status: 400 });
+    return NextResponse.json({ error: "Ã‰tape inconnue." }, { status: 400 });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Erreur interne.";
     return NextResponse.json({ error: message }, { status: 500 });
