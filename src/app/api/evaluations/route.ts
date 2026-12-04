@@ -6,7 +6,10 @@ export async function GET(req: Request) {
     const authHeader = req.headers.get("authorization");
     const token = authHeader?.replace(/^Bearer\s+/i, "").trim();
     if (!token) {
-      return NextResponse.json({ error: "Non authentifiÃ©." }, { status: 401 });
+      return NextResponse.json(
+        { error: "Non authentifi\u00e9." },
+        { status: 401 }
+      );
     }
 
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -63,7 +66,7 @@ export async function GET(req: Request) {
     if (error) {
       return NextResponse.json(
         {
-          error: `Lecture des Ã©valuations impossible : ${error.message}`,
+          error: `Lecture des \u00e9valuations impossible : ${error.message}`,
         },
         { status: 500 }
       );

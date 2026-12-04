@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -37,7 +37,7 @@ interface ModelLeaderboardStats {
 }
 
 export default function HallOfFamePage() {
-  const supabase = createClient();
+  const [supabase] = useState(() => createClient());
 
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -60,18 +60,14 @@ export default function HallOfFamePage() {
     );
   }, [selectedDomain]);
 
-  useEffect(() => {
-    setSelectedSubdomain("all");
-  }, [selectedDomain]);
-
-  async function loadEvaluations() {
+  const loadEvaluations = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       const accessToken = sessionData.session?.access_token;
       if (!accessToken) {
-        setErrorMsg("Session expirÃ©e ou non authentifiÃ©e.");
+        setErrorMsg("Session expir\u00e9e ou non authentifi\u00e9e.");
         setLoading(false);
         return;
       }
@@ -117,15 +113,21 @@ export default function HallOfFamePage() {
         );
       }
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : "Erreur rÃ©seau.");
+      setErrorMsg(err instanceof Error ? err.message : "Erreur r\u00e9seau.");
     } finally {
       setLoading(false);
     }
-  }
+  }, [
+    supabase,
+    selectedDomain,
+    selectedSubdomain,
+    selectedMode,
+    selectedOrchestrator,
+  ]);
 
   useEffect(() => {
     loadEvaluations();
-  }, [selectedDomain, selectedSubdomain, selectedMode, selectedOrchestrator]);
+  }, [loadEvaluations]);
 
   const orchestratorOptions = useMemo(() => {
     return Array.from(
@@ -190,7 +192,7 @@ export default function HallOfFamePage() {
           winRate: Math.round(winRate * 10) / 10,
           avgScore: Math.round(avgScore * 100) / 100,
           representativeScore: Math.round(representativeScore * 100) / 100,
-          topDomain: topDomId ? getDomainLabel(topDomId) : "â€”",
+          topDomain: topDomId ? getDomainLabel(topDomId) : "\u2014",
         };
       }
     );
@@ -269,21 +271,29 @@ export default function HallOfFamePage() {
 
   return (
     <main className="relative min-h-screen bg-slate-950 text-slate-100 p-6 md:p-10">
-      <ArenaBackdrop/>
+      <ArenaBackdrop />
       <div className="relative z-10 max-w-6xl mx-auto space-y-8">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-5">
           <div>
-            <h1 className="text-2xl font-semibold">Hall of Fame â€” Force de persuasion</h1>
+            <h1 className="text-2xl font-semibold">
+              Hall of Fame \u2014 Force de persuasion
+            </h1>
             <p className="text-sm text-slate-400">
-              Classement objectif basÃ© sur la force argumentative Ã©valuÃ©e par l&apos;orchestrateur (0â€“100)
+              Classement objectif bas\u00e9 sur la force argumentative \u00e9valu\u00e9e par l&apos;orchestrateur (0\u2013100)
             </p>
           </div>
           <div className="flex items-center gap-3">
-            <Link className="rounded-lg border border-indigo-700/60 bg-indigo-950/60 px-3.5 py-1.5 text-sm text-indigo-300 hover:bg-indigo-900/60 transition" href="/profil">
+            <Link
+              className="rounded-lg border border-indigo-700/60 bg-indigo-950/60 px-3.5 py-1.5 text-sm text-indigo-300 hover:bg-indigo-900/60 transition"
+              href="/profil"
+            >
               Profil
             </Link>
-            <Link className="rounded-lg border border-slate-700 bg-slate-900/90 px-3.5 py-1.5 text-sm text-slate-200 hover:bg-slate-800 transition" href="/">
-              Retour Ã  l&apos;arÃ¨ne
+            <Link
+              className="rounded-lg border border-slate-700 bg-slate-900/90 px-3.5 py-1.5 text-sm text-slate-200 hover:bg-slate-800 transition"
+              href="/"
+            >
+              Retour \u00e0 l&apos;ar\u00e8ne
             </Link>
           </div>
         </header>
@@ -294,7 +304,7 @@ export default function HallOfFamePage() {
               Filtres dynamiques
             </h2>
             <span className="text-xs text-slate-400">
-              {evaluations.length} Ã©valuation(s) retenue(s)
+              {evaluations.length} \u00e9valuation(s) retenue(s)
             </span>
           </div>
 
@@ -303,7 +313,10 @@ export default function HallOfFamePage() {
               <label className="block text-xs text-slate-400 mb-1">Domaine</label>
               <select
                 value={selectedDomain}
-                onChange={(e) => setSelectedDomain(e.target.value)}
+                onChange={(e) => {
+                  setSelectedDomain(e.target.value);
+                  setSelectedSubdomain("all");
+                }}
                 className="w-full rounded-lg bg-slate-950/90 border border-slate-700 px-2.5 py-2 text-xs text-slate-100"
               >
                 <option value="all">Tous les domaines</option>
@@ -340,8 +353,8 @@ export default function HallOfFamePage() {
                 onChange={(e) => setSelectedMode(e.target.value)}
                 className="w-full rounded-lg bg-slate-950/90 border border-slate-700 px-2.5 py-2 text-xs text-slate-100"
               >
-                <option value="all">DÃ©bat &amp; Duel</option>
-                <option value="debate">DÃ©bat multi-perspectives</option>
+                <option value="all">D\u00e9bat &amp; Duel</option>
+                <option value="debate">D\u00e9bat multi-perspectives</option>
                 <option value="dialogue">Duel (dialogue)</option>
               </select>
             </div>
@@ -381,16 +394,16 @@ export default function HallOfFamePage() {
             <section className="rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-semibold">
-                  Classement gÃ©nÃ©ral des modÃ¨les
+                  Classement g\u00e9n\u00e9ral des mod\u00e8les
                 </h2>
                 <span className="text-xs text-slate-400">
-                  Score reprÃ©sentatif = moyenne bayÃ©sienne pondÃ©rÃ©e par le volume de participations
+                  Score repr\u00e9sentatif = moyenne bay\u00e9sienne pond\u00e9r\u00e9e par le volume de participations
                 </span>
               </div>
 
               {leaderboard.length === 0 ? (
                 <p className="text-xs text-slate-400">
-                  Aucune Ã©valuation enregistrÃ©e pour ces critÃ¨res. Lancez un dÃ©bat ou un duel pour alimenter le Hall of Fame.
+                  Aucune \u00e9valuation enregistr\u00e9e pour ces crit\u00e8res. Lancez un d\u00e9bat ou un duel pour alimenter le Hall of Fame.
                 </p>
               ) : (
                 <div className="overflow-x-auto">
@@ -398,11 +411,11 @@ export default function HallOfFamePage() {
                     <thead>
                       <tr className="border-b border-slate-800 text-slate-400">
                         <th className="py-2.5 px-2">#</th>
-                        <th className="py-2.5 px-2">ModÃ¨le participant</th>
-                        <th className="py-2.5 px-2">Score reprÃ©sentatif</th>
+                        <th className="py-2.5 px-2">Mod\u00e8le participant</th>
+                        <th className="py-2.5 px-2">Score repr\u00e9sentatif</th>
                         <th className="py-2.5 px-2">Score moyen</th>
                         <th className="py-2.5 px-2">Participations</th>
-                        <th className="py-2.5 px-2">Victoires / DÃ©faites</th>
+                        <th className="py-2.5 px-2">Victoires / D\u00e9faites</th>
                         <th className="py-2.5 px-2">% Victoires</th>
                         <th className="py-2.5 px-2">Domaine dominant</th>
                       </tr>
@@ -448,18 +461,18 @@ export default function HallOfFamePage() {
             <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-5 space-y-4">
                 <h2 className="text-base font-semibold">
-                  Comparateur tÃªte-Ã -tÃªte (Face-Ã -face)
+                  Comparateur t\u00eate-\u00e0-t\u00eate (Face-\u00e0-face)
                 </h2>
                 {leaderboard.length < 1 ? (
                   <p className="text-xs text-slate-400">
-                    DonnÃ©es insuffisantes pour comparer deux modÃ¨les.
+                    Donn\u00e9es insuffisantes pour comparer deux mod\u00e8les.
                   </p>
                 ) : (
                   <>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-xs text-slate-400 mb-1">
-                          ModÃ¨le A
+                          Mod\u00e8le A
                         </label>
                         <select
                           value={modelA}
@@ -475,7 +488,7 @@ export default function HallOfFamePage() {
                       </div>
                       <div>
                         <label className="block text-xs text-slate-400 mb-1">
-                          ModÃ¨le B
+                          Mod\u00e8le B
                         </label>
                         <select
                           value={modelB}
@@ -494,23 +507,23 @@ export default function HallOfFamePage() {
                     {headToHead && (
                       <div className="rounded-lg border border-slate-800 bg-slate-950/90 p-4 space-y-2 text-xs">
                         <p className="text-slate-300">
-                          DÃ©bats / duels partagÃ©s :{" "}
+                          D\u00e9bats / duels partag\u00e9s :{" "}
                           <strong className="text-indigo-300">
                             {headToHead.sharedDebates}
                           </strong>
                         </p>
                         <p className="text-slate-300">
-                          SupÃ©rioritÃ© directe sur les matchs communs :{" "}
+                          Sup\u00e9riorit\u00e9 directe sur les matchs communs :{" "}
                           <strong className="text-emerald-400">
                             {headToHead.aHigher}
                           </strong>{" "}
-                          pour ModÃ¨le A Â·{" "}
+                          pour Mod\u00e8le A \u00b7{" "}
                           <strong className="text-amber-300">
                             {headToHead.bHigher}
                           </strong>{" "}
-                          pour ModÃ¨le B Â·{" "}
+                          pour Mod\u00e8le B \u00b7{" "}
                           <span className="text-slate-400">
-                            {headToHead.ties} Ã©galitÃ©(s)
+                            {headToHead.ties} \u00e9galit\u00e9(s)
                           </span>
                         </p>
                         <p className="text-slate-400">
@@ -531,11 +544,11 @@ export default function HallOfFamePage() {
 
               <div className="rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-5 space-y-4">
                 <h2 className="text-base font-semibold">
-                  SynthÃ¨se par LLM orchestrateur
+                  Synth\u00e8se par LLM orchestrateur
                 </h2>
                 {orchestratorBreakdown.length === 0 ? (
                   <p className="text-xs text-slate-400">
-                    Aucune donnÃ©e d&apos;orchestrateur disponible.
+                    Aucune donn\u00e9e d&apos;orchestrateur disponible.
                   </p>
                 ) : (
                   <div className="overflow-x-auto">
@@ -543,8 +556,8 @@ export default function HallOfFamePage() {
                       <thead>
                         <tr className="border-b border-slate-800 text-slate-400">
                           <th className="py-2 px-2">Orchestrateur</th>
-                          <th className="py-2 px-2">Notes Ã©mises</th>
-                          <th className="py-2 px-2">Moyenne attribuÃ©e</th>
+                          <th className="py-2 px-2">Notes \u00e9mises</th>
+                          <th className="py-2 px-2">Moyenne attribu\u00e9e</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -573,7 +586,7 @@ export default function HallOfFamePage() {
 
             <section className="rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-5 space-y-3">
               <h2 className="text-base font-semibold">
-                DerniÃ¨res Ã©valuations enregistrÃ©es
+                Derni\u00e8res \u00e9valuations enregistr\u00e9es
               </h2>
               <div className="space-y-2">
                 {evaluations.slice(0, 20).map((ev) => (
@@ -591,15 +604,15 @@ export default function HallOfFamePage() {
                         )}
                       </p>
                       <p className="text-slate-400">
-                        {getDomainLabel(ev.domain_id)} Â·{" "}
-                        {getSubdomainLabel(ev.domain_id, ev.subdomain_id)} Â· Juge :{" "}
+                        {getDomainLabel(ev.domain_id)} \u00b7{" "}
+                        {getSubdomainLabel(ev.domain_id, ev.subdomain_id)} \u00b7 Juge :{" "}
                         <span className="font-mono text-slate-300">
                           {ev.orchestrator_model}
                         </span>
                       </p>
                       {ev.judge_rationale && (
                         <p className="text-slate-300 italic">
-                          Â« {ev.judge_rationale} Â»
+                          \u00ab {ev.judge_rationale} \u00bb
                         </p>
                       )}
                     </div>

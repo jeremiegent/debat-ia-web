@@ -13,45 +13,45 @@ export interface DomainDefinition {
 export const KNOWLEDGE_TAXONOMY: DomainDefinition[] = [
   {
     id: "philosophy-ethics",
-    label: "Philosophie & Ã‰thique",
+    label: "Philosophie & \u00c9thique",
     subdomains: [
       {
         id: "epistemology-knowledge",
-        label: "Ã‰pistÃ©mologie & Connaissance",
+        label: "\u00c9pist\u00e9mologie & Connaissance",
         sampleTopics: [
-          "Peut-on revendiquer une connaissance objective sans point de vue situÃ© ?",
-          "La reproductibilitÃ© suffit-elle Ã  valider une thÃ©orie scientifique complexe ?",
+          "Peut-on revendiquer une connaissance objective sans point de vue situ\u00e9 ?",
+          "La reproductibilit\u00e9 suffit-elle \u00e0 valider une th\u00e9orie scientifique complexe ?",
         ],
       },
       {
         id: "ethics-bioethics",
-        label: "Ã‰thique & BioÃ©thique",
+        label: "\u00c9thique & Bio\u00e9thique",
         sampleTopics: [
-          "Faut-il encadrer strictement l'Ã©dition gÃ©nÃ©tique chez l'embryon humain ?",
-          "L'utilitarisme est-il viable face aux droits individuels inaliÃ©nables ?",
+          "Faut-il encadrer strictement l'\u00e9dition g\u00e9n\u00e9tique chez l'embryon humain ?",
+          "L'utilitarisme est-il viable face aux droits individuels inali\u00e9nables ?",
         ],
       },
       {
         id: "metaphysics-consciousness",
-        label: "MÃ©taphysique & Conscience",
+        label: "M\u00e9taphysique & Conscience",
         sampleTopics: [
-          "Un systÃ¨me artificiel peut-il un jour Ã©prouver une conscience phÃ©nomÃ©nale ?",
-          "Le dÃ©terminisme physique laisse-t-il une place rÃ©elle au libre arbitre ?",
+          "Un syst\u00e8me artificiel peut-il un jour \u00e9prouver une conscience ph\u00e9nom\u00e9nale ?",
+          "Le d\u00e9terminisme physique laisse-t-il une place r\u00e9elle au libre arbitre ?",
         ],
       },
       {
         id: "political-philosophy-justice",
         label: "Philosophie politique & Justice",
         sampleTopics: [
-          "L'Ã©galitÃ© des chances exige-t-elle une intervention forte de l'Ã‰tat ?",
-          "La dÃ©sobÃ©issance civile est-elle lÃ©gitime dans une dÃ©mocratie reprÃ©sentative ?",
+          "L'\u00e9galit\u00e9 des chances exige-t-elle une intervention forte de l'\u00c9tat ?",
+          "La d\u00e9sob\u00e9issance civile est-elle l\u00e9gitime dans une d\u00e9mocratie repr\u00e9sentative ?",
         ],
       },
       {
         id: "logic-language",
         label: "Logique & Langage",
         sampleTopics: [
-          "Les limites de notre langage bornent-elles vraiment notre pensÃ©e ?",
+          "Les limites de notre langage bornent-elles vraiment notre pens\u00e9e ?",
           "Le paradoxe de l'intraduisible invalide-t-il l'universalisme des concepts ?",
         ],
       },
@@ -59,45 +59,45 @@ export const KNOWLEDGE_TAXONOMY: DomainDefinition[] = [
   },
   {
     id: "politics-society",
-    label: "Politique, GÃ©opolitique & SociÃ©tÃ©",
+    label: "Politique, G\u00e9opolitique & Soci\u00e9t\u00e9",
     subdomains: [
       {
         id: "democracy-institutions",
-        label: "DÃ©mocratie & Institutions",
+        label: "D\u00e9mocratie & Institutions",
         sampleTopics: [
-          "Le tirage au sort citoyen amÃ©liore-t-il la qualitÃ© des dÃ©cisions publiques ?",
-          "La dÃ©mocratie reprÃ©sentative est-elle adaptÃ©e aux dÃ©cisions Ã  long terme ?",
+          "Le tirage au sort citoyen am\u00e9liore-t-il la qualit\u00e9 des d\u00e9cisions publiques ?",
+          "La d\u00e9mocratie repr\u00e9sentative est-elle adapt\u00e9e aux d\u00e9cisions \u00e0 long terme ?",
         ],
       },
       {
         id: "economy-social-models",
-        label: "Ã‰conomie & ModÃ¨les sociaux",
+        label: "\u00c9conomie & Mod\u00e8les sociaux",
         sampleTopics: [
           "Un revenu universel de base renforcerait-il ou affaiblirait-il le travail ?",
-          "La croissance du PIB reste-t-elle un indicateur pertinent de progrÃ¨s social ?",
+          "La croissance du PIB reste-t-elle un indicateur pertinent de progr\u00e8s social ?",
         ],
       },
       {
         id: "geopolitics-international-relations",
-        label: "GÃ©opolitique & Relations internationales",
+        label: "G\u00e9opolitique & Relations internationales",
         sampleTopics: [
-          "La multipolaritÃ© rÃ©duit-elle ou augmente-t-elle le risque de conflits majeurs ?",
-          "La souverainetÃ© technologique prime-t-elle sur le libre-Ã©change mondial ?",
+          "La multipolarit\u00e9 r\u00e9duit-elle ou augmente-t-elle le risque de conflits majeurs ?",
+          "La souverainet\u00e9 technologique prime-t-elle sur le libre-\u00e9change mondial ?",
         ],
       },
       {
         id: "law-civil-liberties",
-        label: "Droit & LibertÃ©s publiques",
+        label: "Droit & Libert\u00e9s publiques",
         sampleTopics: [
-          "OÃ¹ placer la limite entre sÃ©curitÃ© collective et vie privÃ©e numÃ©rique ?",
-          "La modÃ©ration algorithmique menace-t-elle ou protÃ¨ge-t-elle la libertÃ© d'expression ?",
+          "O\u00f9 placer la limite entre s\u00e9curit\u00e9 collective et vie priv\u00e9e num\u00e9rique ?",
+          "La mod\u00e9ration algorithmique menace-t-elle ou prot\u00e8ge-t-elle la libert\u00e9 d'expression ?",
         ],
       },
       {
         id: "ecological-transition-governance",
-        label: "Transition Ã©cologique & Gouvernance",
+        label: "Transition \u00e9cologique & Gouvernance",
         sampleTopics: [
-          "La sobriÃ©tÃ© choisie est-elle indispensable malgrÃ© les innovations vertes ?",
+          "La sobri\u00e9t\u00e9 choisie est-elle indispensable malgr\u00e9 les innovations vertes ?",
           "Faut-il instaurer un budget carbone individuel ou sectoriel ?",
         ],
       },
@@ -105,46 +105,46 @@ export const KNOWLEDGE_TAXONOMY: DomainDefinition[] = [
   },
   {
     id: "exact-sciences",
-    label: "Sciences exactes & MathÃ©matiques",
+    label: "Sciences exactes & Math\u00e9matiques",
     subdomains: [
       {
         id: "mathematics-foundations",
-        label: "MathÃ©matiques & Fondements",
+        label: "Math\u00e9matiques & Fondements",
         sampleTopics: [
-          "Les mathÃ©matiques sont-elles dÃ©couvertes dans la nature ou inventÃ©es par l'esprit ?",
-          "Les dÃ©monstrations assistÃ©es par ordinateur changent-elles la nature de la preuve ?",
+          "Les math\u00e9matiques sont-elles d\u00e9couvertes dans la nature ou invent\u00e9es par l'esprit ?",
+          "Les d\u00e9monstrations assist\u00e9es par ordinateur changent-elles la nature de la preuve ?",
         ],
       },
       {
         id: "physics-cosmology",
         label: "Physique & Cosmologie",
         sampleTopics: [
-          "L'interprÃ©tation d'Everett (mondes multiples) est-elle plus parcimonieuse que Copenhague ?",
-          "La recherche d'une thÃ©orie unifiÃ©e doit-elle privilÃ©gier l'Ã©lÃ©gance mathÃ©matique ou l'expÃ©rience ?",
+          "L'interpr\u00e9tation d'Everett (mondes multiples) est-elle plus parcimonieuse que Copenhague ?",
+          "La recherche d'une th\u00e9orie unifi\u00e9e doit-elle privil\u00e9gier l'\u00e9l\u00e9gance math\u00e9matique ou l'exp\u00e9rience ?",
         ],
       },
       {
         id: "computer-science-algorithms",
         label: "Informatique & Algorithmes",
         sampleTopics: [
-          "Les modÃ¨les fondationnels transforment-ils radicalement le gÃ©nie logiciel ?",
-          "L'opacitÃ© des rÃ©seaux profonds est-elle acceptable dans les systÃ¨mes critiques ?",
+          "Les mod\u00e8les fondationnels transforment-ils radicalement le g\u00e9nie logiciel ?",
+          "L'opacit\u00e9 des r\u00e9seaux profonds est-elle acceptable dans les syst\u00e8mes critiques ?",
         ],
       },
       {
         id: "biology-evolution",
-        label: "Biologie & Ã‰volution",
+        label: "Biologie & \u00c9volution",
         sampleTopics: [
-          "La synthÃ¨se Ã©tendue de l'Ã©volution dÃ©passe-t-elle le nÃ©o-darwinisme classique ?",
-          "L'Ã©pigÃ©nÃ©tique modifie-t-elle notre comprÃ©hension de l'hÃ©rÃ©ditÃ© ?",
+          "La synth\u00e8se \u00e9tendue de l'\u00e9volution d\u00e9passe-t-elle le n\u00e9o-darwinisme classique ?",
+          "L'\u00e9pig\u00e9n\u00e9tique modifie-t-elle notre compr\u00e9hension de l'h\u00e9r\u00e9dit\u00e9 ?",
         ],
       },
       {
         id: "scientific-method-probabilities",
-        label: "MÃ©thode scientifique & ProbabilitÃ©s",
+        label: "M\u00e9thode scientifique & Probabilit\u00e9s",
         sampleTopics: [
-          "L'approche bayÃ©sienne est-elle supÃ©rieure aux tests frÃ©quentistes en recherche ?",
-          "La publication massive de prÃ©publications accÃ©lÃ¨re-t-elle ou fragilise-t-elle la science ?",
+          "L'approche bay\u00e9sienne est-elle sup\u00e9rieure aux tests fr\u00e9quentistes en recherche ?",
+          "La publication massive de pr\u00e9publications acc\u00e9l\u00e8re-t-elle ou fragilise-t-elle la science ?",
         ],
       },
     ],
@@ -157,32 +157,32 @@ export const KNOWLEDGE_TAXONOMY: DomainDefinition[] = [
         id: "ai-alignment",
         label: "IA & Alignement",
         sampleTopics: [
-          "L'open-source des modÃ¨les avancÃ©s est-il un accÃ©lÃ©rateur de sÃ©curitÃ© ou un risque ?",
-          "Peut-on aligner durablement des systÃ¨mes plus rapides que le contrÃ´le humain ?",
+          "L'open-source des mod\u00e8les avanc\u00e9s est-il un acc\u00e9l\u00e9rateur de s\u00e9curit\u00e9 ou un risque ?",
+          "Peut-on aligner durablement des syst\u00e8mes plus rapides que le contr\u00f4le humain ?",
         ],
       },
       {
         id: "cybersecurity-sovereignty",
-        label: "CybersÃ©curitÃ© & SouverainetÃ©",
+        label: "Cybers\u00e9curit\u00e9 & Souverainet\u00e9",
         sampleTopics: [
-          "La dÃ©pendance aux clouds Ã©trangers constitue-t-elle une vulnÃ©rabilitÃ© critique ?",
-          "Le chiffrement de bout en bout doit-il rester absolu face aux enquÃªtes judiciaires ?",
+          "La d\u00e9pendance aux clouds \u00e9trangers constitue-t-elle une vuln\u00e9rabilit\u00e9 critique ?",
+          "Le chiffrement de bout en bout doit-il rester absolu face aux enqu\u00eates judiciaires ?",
         ],
       },
       {
         id: "work-education-automation",
-        label: "Travail, Ã‰ducation & Automatisation",
+        label: "Travail, \u00c9ducation & Automatisation",
         sampleTopics: [
-          "Comment rÃ©former l'Ã©valuation scolaire Ã  l'Ã¨re des assistants IA ?",
-          "L'automatisation cognitive va-t-elle rÃ©duire ou dÃ©placer les inÃ©galitÃ©s salariales ?",
+          "Comment r\u00e9former l'\u00e9valuation scolaire \u00e0 l'\u00e8re des assistants IA ?",
+          "L'automatisation cognitive va-t-elle r\u00e9duire ou d\u00e9placer les in\u00e9galit\u00e9s salariales ?",
         ],
       },
       {
         id: "energy-infrastructures",
-        label: "Ã‰nergie & Infrastructures",
+        label: "\u00c9nergie & Infrastructures",
         sampleTopics: [
-          "Le nuclÃ©aire civil est-il indispensable pour sÃ©curiser une transition bas-carbone ?",
-          "Faut-il limiter la consommation Ã©lectrique des centres de calcul IA ?",
+          "Le nucl\u00e9aire civil est-il indispensable pour s\u00e9curiser une transition bas-carbone ?",
+          "Faut-il limiter la consommation \u00e9lectrique des centres de calcul IA ?",
         ],
       },
     ],
@@ -195,16 +195,16 @@ export const KNOWLEDGE_TAXONOMY: DomainDefinition[] = [
         id: "history-civilizations",
         label: "Histoire & Civilisations",
         sampleTopics: [
-          "L'histoire obÃ©it-elle Ã  des cycles rÃ©currents ou Ã  des ruptures contingentes ?",
-          "Peut-on juger les figures historiques avec les critÃ¨res moraux contemporains ?",
+          "L'histoire ob\u00e9it-elle \u00e0 des cycles r\u00e9currents ou \u00e0 des ruptures contingentes ?",
+          "Peut-on juger les figures historiques avec les crit\u00e8res moraux contemporains ?",
         ],
       },
       {
         id: "religions-secularism-sacred",
-        label: "Religions, LaÃ¯citÃ© & SacrÃ©",
+        label: "Religions, La\u00efcit\u00e9 & Sacr\u00e9",
         sampleTopics: [
           "Quelle place le fait religieux doit-il occuper dans l'espace public contemporain ?",
-          "Le dÃ©clin des cadres religieux traditionnels laisse-t-il un vide symbolique ?",
+          "Le d\u00e9clin des cadres religieux traditionnels laisse-t-il un vide symbolique ?",
         ],
       },
       {
@@ -217,10 +217,10 @@ export const KNOWLEDGE_TAXONOMY: DomainDefinition[] = [
       },
       {
         id: "art-literature-aesthetics",
-        label: "Art, LittÃ©rature & EsthÃ©tique",
+        label: "Art, Litt\u00e9rature & Esth\u00e9tique",
         sampleTopics: [
-          "Une Å“uvre gÃ©nÃ©rÃ©e avec l'aide d'une IA peut-elle porter une intention artistique ?",
-          "La valeur d'une Å“uvre dÃ©pend-elle davantage de l'intention de l'auteur ou de la rÃ©ception ?",
+          "Une \u0153uvre g\u00e9n\u00e9r\u00e9e avec l'aide d'une IA peut-elle porter une intention artistique ?",
+          "La valeur d'une \u0153uvre d\u00e9pend-elle davantage de l'intention de l'auteur ou de la r\u00e9ception ?",
         ],
       },
     ],
@@ -228,11 +228,11 @@ export const KNOWLEDGE_TAXONOMY: DomainDefinition[] = [
 ];
 
 const LEGACY_DOMAIN_MAP: Record<string, string> = {
-  "philosophie & Ã©thique": "philosophy-ethics",
+  "philosophie & \u00e9thique": "philosophy-ethics",
   "philosophy & ethics": "philosophy-ethics",
-  "politique, gÃ©opolitique & sociÃ©tÃ©": "politics-society",
+  "politique, g\u00e9opolitique & soci\u00e9t\u00e9": "politics-society",
   "politics, geopolitics & society": "politics-society",
-  "sciences exactes & mathÃ©matiques": "exact-sciences",
+  "sciences exactes & math\u00e9matiques": "exact-sciences",
   "exact sciences & mathematics": "exact-sciences",
   "technologie & futur du travail": "tech-work",
   "technology & future of work": "tech-work",
@@ -241,29 +241,29 @@ const LEGACY_DOMAIN_MAP: Record<string, string> = {
 };
 
 const LEGACY_SUBDOMAIN_MAP: Record<string, string> = {
-  "Ã©pistÃ©mologie & connaissance": "epistemology-knowledge",
-  "Ã©thique & bioÃ©thique": "ethics-bioethics",
-  "mÃ©taphysique & conscience": "metaphysics-consciousness",
+  "\u00e9pist\u00e9mologie & connaissance": "epistemology-knowledge",
+  "\u00e9thique & bio\u00e9thique": "ethics-bioethics",
+  "m\u00e9taphysique & conscience": "metaphysics-consciousness",
   "philosophie politique & justice": "political-philosophy-justice",
   "logique & langage": "logic-language",
-  "dÃ©mocratie & institutions": "democracy-institutions",
-  "Ã©conomie & modÃ¨les sociaux": "economy-social-models",
-  "gÃ©opolitique & relations internationales": "geopolitics-international-relations",
-  "droit & libertÃ©s publiques": "law-civil-liberties",
-  "transition Ã©cologique & gouvernance": "ecological-transition-governance",
-  "mathÃ©matiques & fondements": "mathematics-foundations",
+  "d\u00e9mocratie & institutions": "democracy-institutions",
+  "\u00e9conomie & mod\u00e8les sociaux": "economy-social-models",
+  "g\u00e9opolitique & relations internationales": "geopolitics-international-relations",
+  "droit & libert\u00e9s publiques": "law-civil-liberties",
+  "transition \u00e9cologique & gouvernance": "ecological-transition-governance",
+  "math\u00e9matiques & fondements": "mathematics-foundations",
   "physique & cosmologie": "physics-cosmology",
   "informatique & algorithmes": "computer-science-algorithms",
-  "biologie & Ã©volution": "biology-evolution",
-  "mÃ©thode scientifique & probabilitÃ©s": "scientific-method-probabilities",
+  "biologie & \u00e9volution": "biology-evolution",
+  "m\u00e9thode scientifique & probabilit\u00e9s": "scientific-method-probabilities",
   "ia & alignement": "ai-alignment",
-  "cybersÃ©curitÃ© & souverainetÃ©": "cybersecurity-sovereignty",
-  "travail, Ã©ducation & automatisation": "work-education-automation",
-  "Ã©nergie & infrastructures": "energy-infrastructures",
+  "cybers\u00e9curit\u00e9 & souverainet\u00e9": "cybersecurity-sovereignty",
+  "travail, \u00e9ducation & automatisation": "work-education-automation",
+  "\u00e9nergie & infrastructures": "energy-infrastructures",
   "histoire & civilisations": "history-civilizations",
-  "religions, laÃ¯citÃ© & sacrÃ©": "religions-secularism-sacred",
+  "religions, la\u00efcit\u00e9 & sacr\u00e9": "religions-secularism-sacred",
   "psychologie & sciences cognitives": "psychology-cognitive-sciences",
-  "art, littÃ©rature & esthÃ©tique": "art-literature-aesthetics",
+  "art, litt\u00e9rature & esth\u00e9tique": "art-literature-aesthetics",
 };
 
 export function normalizeDomainId(raw?: string | null): string {

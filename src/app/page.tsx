@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { UI_TEXT, type UiLang } from "@/lib/i18n";
@@ -73,7 +73,7 @@ interface EvaluationResultItem {
 }
 
 export default function HomePage() {
-  const supabase = createClient();
+  const [supabase] = useState(() => createClient());
 
   const [uiLang, setUiLang] = useState<UiLang>("fr");
   const t = UI_TEXT[uiLang];
@@ -174,122 +174,143 @@ export default function HomePage() {
     }
   }
 
-  async function refreshLiveModels(
-    accessToken?: string,
-    overrideGemini?: string,
-    overrideOpenRouter?: string
-  ) {
-    setLoadingModels(true);
-    try {
-      let token = accessToken;
-      if (!token) {
-        const { data: sessionData } = await supabase.auth.getSession();
-        token = sessionData.session?.access_token;
-      }
-
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-      };
-      if (token) headers.Authorization = `Bearer ${token}`;
-
-      const res = await fetch("/api/models", {
-        method: "POST",
-        headers,
-        cache: "no-store",
-        body: JSON.stringify({
-          geminiKey: (overrideGemini ?? geminiKey).trim(),
-          openrouterKey: (overrideOpenRouter ?? openrouterKey).trim(),
-        }),
-      });
-
-      if (!res.ok) return;
-      const data = await res.json();
-      const gList: string[] = Array.isArray(data.geminiModels) ? data.geminiModels : [];
-      const oList: string[] = Array.isArray(data.openrouterFreeModels)
-        ? data.openrouterFreeModels
-        : [];
-
-      setAvailableGeminiModels(gList);
-      setAvailableOpenRouterModels(oList);
-
-      const orchOptions = [
-        ...gList.map((m) => `google:${m}`),
-        ...oList.map((m) => `openrouter:${m}`),
-      ];
-      if (orchOptions.length > 0 && !orchestratorModel) {
-        setOrchestratorModel(orchOptions[0]);
-      }
-
-      setSelectedModels((prev) => {
-        const pool = oList.length > 0 ? oList : gList;
-        if (pool.length === 0) return prev;
-        return Array.from({ length: 5 }, (_, idx) =>
-          prev[idx] && pool.includes(prev[idx])
-            ? prev[idx]
-            : pool[idx % pool.length]
-        );
-      });
-    } finally {
-      setLoadingModels(false);
-    }
-  }
-
-  async function syncAccountData(accessToken: string) {
-    loadHistory();
-    try {
-      const res = await fetch("/api/keys", {
-        headers: { Authorization: `Bearer ${accessToken}` },
-        cache: "no-store",
-      });
-      const rawText = await res.text();
-      let keysJson: Record<string, unknown> = {};
+  const refreshLiveModels = useCallback(
+    async (
+      accessToken?: string,
+      overrideGemini?: string,
+      overrideOpenRouter?: string
+    ) => {
+      setLoadingModels(true);
       try {
-        keysJson = rawText ? JSON.parse(rawText) : {};
-      } catch {
-        keysJson = { error: rawText || `RÃ©ponse non-JSON (HTTP ${res.status})` };
-      }
+        let token = accessToken;
+        if (!token) {
+          const { data: sessionData } = await supabase.auth.getSession();
+          token = sessionData.session?.access_token;
+        }
 
-      if (!res.ok) {
-        setErrorMsg(
-          `[GET /api/keys Â· HTTP ${res.status}] ${
-            typeof keysJson.error === "string"
-              ? keysJson.error
-              : "Erreur de synchronisation du profil."
-          }`
-        );
-        await refreshLiveModels(accessToken);
-        return;
-      }
+        const headers: Record<string, string> = {
+          "Content-Type": "application/json",
+        };
+        if (token) headers.Authorization = `Bearer ${token}`;
 
-      const gKey =
-        typeof keysJson.geminiKey === "string" ? keysJson.geminiKey : "";
-      const oKey =
-        typeof keysJson.openrouterKey === "string"
-          ? keysJson.openrouterKey
-          : "";
-      setGeminiKey(gKey);
-      setOpenrouterKey(oKey);
-      localStorage.setItem("debat_gemini_key", gKey);
-      localStorage.setItem("debat_openrouter_key", oKey);
+        const res = await fetch("/api/models", {
+          method: "POST",
+          headers,
+          cache: "no-store",
+          body: JSON.stringify({
+            geminiKey: (overrideGemini ?? geminiKey).trim(),
+            openrouterKey: (overrideOpenRouter ?? openrouterKey).trim(),
+          }),
+        });
 
-      if (
-        typeof keysJson.tokenBudget === "number" &&
-        keysJson.tokenBudget > 0
-      ) {
-        setTokenBudget(keysJson.tokenBudget);
-        localStorage.setItem("debat_token_budget", String(keysJson.tokenBudget));
-      }
-      if (typeof keysJson.tokensUsed === "number" && keysJson.tokensUsed >= 0) {
-        setTokensUsed(keysJson.tokensUsed);
-        localStorage.setItem("debat_tokens_used", String(keysJson.tokensUsed));
-      }
+        if (!res.ok) return;
+        const data = await res.json();
+        const gList: string[] = Array.isArray(data.geminiModels)
+          ? data.geminiModels
+          : [];
+        const oList: string[] = Array.isArray(data.openrouterFreeModels)
+          ? data.openrouterFreeModels
+          : [];
 
-      await refreshLiveModels(accessToken, gKey, oKey);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Erreur rÃ©seau";
-      setErrorMsg(`[GET /api/keys] ${msg}`);
-    }
-  }
+        setAvailableGeminiModels(gList);
+        setAvailableOpenRouterModels(oList);
+
+        const orchOptions = [
+          ...gList.map((m) => `google:${m}`),
+          ...oList.map((m) => `openrouter:${m}`),
+        ];
+        if (orchOptions.length > 0) {
+          setOrchestratorModel((prev) => prev || orchOptions[0]);
+        }
+
+        setSelectedModels((prev) => {
+          const pool = oList.length > 0 ? oList : gList;
+          if (pool.length === 0) return prev;
+          return Array.from({ length: 5 }, (_, idx) =>
+            prev[idx] && pool.includes(prev[idx])
+              ? prev[idx]
+              : pool[idx % pool.length]
+          );
+        });
+      } finally {
+        setLoadingModels(false);
+      }
+    },
+    [supabase, geminiKey, openrouterKey]
+  );
+
+  const loadHistory = useCallback(async () => {
+    const { data } = await supabase
+      .from("debates")
+      .select(
+        "id, topic, domain_id, subdomain_id, orchestrator_model, mode, status, consensus_summary, created_at"
+      )
+      .order("created_at", { ascending: false })
+      .limit(15);
+    if (data) setHistory(data);
+  }, [supabase]);
+
+  const syncAccountData = useCallback(
+    async (accessToken: string) => {
+      loadHistory();
+      try {
+        const res = await fetch("/api/keys", {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          cache: "no-store",
+        });
+        const rawText = await res.text();
+        let keysJson: Record<string, unknown> = {};
+        try {
+          keysJson = rawText ? JSON.parse(rawText) : {};
+        } catch {
+          keysJson = {
+            error: rawText || `R\u00e9ponse non-JSON (HTTP ${res.status})`,
+          };
+        }
+
+        if (!res.ok) {
+          setErrorMsg(
+            `[GET /api/keys \u00b7 HTTP ${res.status}] ${
+              typeof keysJson.error === "string"
+                ? keysJson.error
+                : "Erreur de synchronisation du profil."
+            }`
+          );
+          await refreshLiveModels(accessToken);
+          return;
+        }
+
+        const gKey =
+          typeof keysJson.geminiKey === "string" ? keysJson.geminiKey : "";
+        const oKey =
+          typeof keysJson.openrouterKey === "string"
+            ? keysJson.openrouterKey
+            : "";
+        setGeminiKey(gKey);
+        setOpenrouterKey(oKey);
+        localStorage.setItem("debat_gemini_key", gKey);
+        localStorage.setItem("debat_openrouter_key", oKey);
+
+        if (
+          typeof keysJson.tokenBudget === "number" &&
+          keysJson.tokenBudget > 0
+        ) {
+          setTokenBudget(keysJson.tokenBudget);
+          localStorage.setItem("debat_token_budget", String(keysJson.tokenBudget));
+        }
+        if (typeof keysJson.tokensUsed === "number" && keysJson.tokensUsed >= 0) {
+          setTokensUsed(keysJson.tokensUsed);
+          localStorage.setItem("debat_tokens_used", String(keysJson.tokensUsed));
+        }
+
+        await refreshLiveModels(accessToken, gKey, oKey);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : "Erreur r\u00e9seau";
+        setErrorMsg(`[GET /api/keys] ${msg}`);
+      }
+    },
+    [loadHistory, refreshLiveModels]
+  );
 
   useEffect(() => {
     const savedLang = localStorage.getItem("debat_ui_lang") as UiLang | null;
@@ -330,29 +351,32 @@ export default function HomePage() {
     return () => {
       listener.subscription.unsubscribe();
     };
-  }, []);
+  }, [supabase, syncAccountData]);
 
-  async function addTokens(n: number | undefined) {
-    if (!n || n <= 0) return;
-    setTokensUsed((prev) => {
-      const next = prev + n;
-      localStorage.setItem("debat_tokens_used", String(next));
-      supabase.auth.getSession().then(({ data }) => {
-        const accessToken = data.session?.access_token;
-        if (accessToken) {
-          fetch("/api/keys", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${accessToken}`,
-            },
-            body: JSON.stringify({ tokensUsed: next }),
-          }).catch(() => {});
-        }
+  const addTokens = useCallback(
+    async (n: number | undefined) => {
+      if (!n || n <= 0) return;
+      setTokensUsed((prev) => {
+        const next = prev + n;
+        localStorage.setItem("debat_tokens_used", String(next));
+        supabase.auth.getSession().then(({ data }) => {
+          const accessToken = data.session?.access_token;
+          if (accessToken) {
+            fetch("/api/keys", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${accessToken}`,
+              },
+              body: JSON.stringify({ tokensUsed: next }),
+            }).catch(() => {});
+          }
+        });
+        return next;
       });
-      return next;
-    });
-  }
+    },
+    [supabase]
+  );
 
   function handleLangChange(nextLang: UiLang) {
     setUiLang(nextLang);
@@ -365,17 +389,6 @@ export default function HomePage() {
       next[idx] = modelId;
       return next;
     });
-  }
-
-  async function loadHistory() {
-    const { data } = await supabase
-      .from("debates")
-      .select(
-        "id, topic, domain_id, subdomain_id, orchestrator_model, mode, status, consensus_summary, created_at"
-      )
-      .order("created_at", { ascending: false })
-      .limit(15);
-    if (data) setHistory(data);
   }
 
   async function openSavedDebate(item: DebateRecord) {
@@ -447,7 +460,10 @@ export default function HomePage() {
 
         const restoredDialogue: DialogueEntry[] = partMsgs.map((m, idx) => {
           const pIdx = m.speaker_role === "participant_2" ? 1 : 0;
-          const round = Math.max(1, Number(m.round_number) || Math.floor(idx / 2) + 1);
+          const round = Math.max(
+            1,
+            Number(m.round_number) || Math.floor(idx / 2) + 1
+          );
           return {
             id: m.id,
             round,
@@ -482,7 +498,9 @@ export default function HomePage() {
         for (const m of partMsgs) {
           const num = parseInt(m.speaker_role.replace("participant_", ""), 10);
           const idx = Number.isNaN(num) ? 0 : num - 1;
-          const matchedEval = evals.find((e) => e.participant_model === m.model_used);
+          const matchedEval = evals.find(
+            (e) => e.participant_model === m.model_used
+          );
           const existing = map.get(idx) ?? {
             index: idx,
             label: `Participant ${String.fromCharCode(65 + idx)}`,
@@ -492,7 +510,9 @@ export default function HomePage() {
             turn2: null,
             turn2Tokens: null,
             persuasionScore: matchedEval
-              ? Number(matchedEval.persuasion_score ?? matchedEval.persuasionScore ?? 0)
+              ? Number(
+                  matchedEval.persuasion_score ?? matchedEval.persuasionScore ?? 0
+                )
               : null,
             isWinner: Boolean(matchedEval?.is_winner ?? matchedEval?.isWinner),
             judgeRationale:
@@ -509,7 +529,7 @@ export default function HomePage() {
         );
       }
     } catch {
-      setErrorMsg("Erreur rÃ©seau.");
+      setErrorMsg("Erreur r\u00e9seau.");
     }
   }
 
@@ -554,7 +574,7 @@ export default function HomePage() {
         setTopic("");
       }
     } catch {
-      setErrorMsg("Erreur rÃ©seau lors de la suppression.");
+      setErrorMsg("Erreur r\u00e9seau lors de la suppression.");
     }
   }
 
@@ -656,7 +676,7 @@ export default function HomePage() {
     });
     const data = await res.json();
     if (!res.ok) {
-      throw new Error(data.error || `Erreur Ã  l'Ã©tape ${step}`);
+      throw new Error(data.error || `Erreur \u00e0 l'\u00e9tape ${step}`);
     }
     if (data.notice) {
       setEngineNotice(data.notice);
@@ -732,7 +752,7 @@ export default function HomePage() {
 
     setRunning(true);
     try {
-      setProgressLabel("1 â€” Cadrage...");
+      setProgressLabel("1 \u2014 Cadrage...");
       const { debateId } = await callStep(accessToken, "create", {});
       setActiveDebateId(debateId);
 
@@ -784,7 +804,7 @@ export default function HomePage() {
           };
         });
 
-        setProgressLabel("SynthÃ¨se & notation...");
+        setProgressLabel("Synth\u00e8se & notation...");
         const sumRes = await callStep(accessToken, "summary", {
           debateId,
           payload: {
@@ -942,8 +962,9 @@ export default function HomePage() {
       loadHistory();
     } catch (err: unknown) {
       setParticipants((prev) => prev.map((c) => ({ ...c, loading: false })));
-      const msg = err instanceof Error ? err.message : "Erreur pendant l'orchestration.";
-      if (msg.includes("clÃ©s Gemini et OpenRouter")) {
+      const msg =
+        err instanceof Error ? err.message : "Erreur pendant l'orchestration.";
+      if (msg.includes("cl\u00e9s Gemini et OpenRouter")) {
         setErrorMsg(t.errMissingKeys);
       } else {
         setErrorMsg(msg);
@@ -978,10 +999,10 @@ export default function HomePage() {
         onChange={(e) => handleLangChange(e.target.value as UiLang)}
         className="rounded-lg bg-slate-900/90 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
       >
-        <option value="fr">FranÃ§ais</option>
+        <option value="fr">Fran\u00e7ais</option>
         <option value="en">English</option>
         <option value="de">Deutsch</option>
-        <option value="es">EspaÃ±ol</option>
+        <option value="es">Espa\u00f1ol</option>
       </select>
     </div>
   );
@@ -989,7 +1010,7 @@ export default function HomePage() {
   if (loadingAuth) {
     return (
       <main className="relative min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
-        <ArenaBackdrop/>
+        <ArenaBackdrop />
         <p className="relative z-10 text-slate-400">...</p>
       </main>
     );
@@ -998,7 +1019,7 @@ export default function HomePage() {
   if (!user) {
     return (
       <main className="relative min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
-        <ArenaBackdrop/>
+        <ArenaBackdrop />
         <div className="relative z-10 w-full max-w-md rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-6 space-y-6">
           <div className="flex items-start justify-between gap-2">
             <div>
@@ -1115,7 +1136,7 @@ export default function HomePage() {
 
   return (
     <main className="relative min-h-screen bg-slate-950 text-slate-100 p-6 md:p-10">
-      <ArenaBackdrop/>
+      <ArenaBackdrop />
       <div className="relative z-10 max-w-6xl mx-auto space-y-8">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-5">
           <div>
@@ -1135,13 +1156,22 @@ export default function HomePage() {
               </span>
             </div>
             {langSwitcher}
-            <Link className="rounded-lg border border-amber-600/60 bg-amber-950/50 px-3.5 py-1.5 text-sm text-amber-300 hover:bg-amber-900/60 transition" href="/hall-of-fame">
+            <Link
+              className="rounded-lg border border-amber-600/60 bg-amber-950/50 px-3.5 py-1.5 text-sm text-amber-300 hover:bg-amber-900/60 transition"
+              href="/hall-of-fame"
+            >
               Hall of Fame
             </Link>
-            <Link className="rounded-lg border border-slate-700 bg-slate-900/90 px-3.5 py-1.5 text-sm text-slate-200 hover:bg-slate-800 transition" href="/documentation">
+            <Link
+              className="rounded-lg border border-slate-700 bg-slate-900/90 px-3.5 py-1.5 text-sm text-slate-200 hover:bg-slate-800 transition"
+              href="/documentation"
+            >
               {t.docLink}
             </Link>
-            <Link className="rounded-lg border border-indigo-700/60 bg-indigo-950/60 px-3.5 py-1.5 text-sm text-indigo-300 hover:bg-indigo-900/60 transition" href="/profil">
+            <Link
+              className="rounded-lg border border-indigo-700/60 bg-indigo-950/60 px-3.5 py-1.5 text-sm text-indigo-300 hover:bg-indigo-900/60 transition"
+              href="/profil"
+            >
               {t.profileLink}
             </Link>
             <button
@@ -1189,12 +1219,12 @@ export default function HomePage() {
                           {(domLabel || subLabel) && (
                             <p className="text-[11px] text-indigo-300/90">
                               {domLabel}
-                              {subLabel ? ` Â· ${subLabel}` : ""}
+                              {subLabel ? ` \u00b7 ${subLabel}` : ""}
                             </p>
                           )}
                           <p className="text-slate-400">
-                            {item.mode === "dialogue" ? t.modeDialogue : t.modeDebate} Â·{" "}
-                            {t.statusLabel} : {item.status} Â· {t.clickToLoad}
+                            {item.mode === "dialogue" ? t.modeDialogue : t.modeDebate} \u00b7{" "}
+                            {t.statusLabel} : {item.status} \u00b7 {t.clickToLoad}
                           </p>
                         </button>
                         <button
@@ -1205,7 +1235,7 @@ export default function HomePage() {
                           aria-label={t.deleteDebateTitle}
                           className="shrink-0 rounded px-2 py-1 text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 disabled:opacity-40 transition cursor-pointer"
                         >
-                          âœ•
+                          \u2715
                         </button>
                       </li>
                     );
@@ -1445,7 +1475,7 @@ export default function HomePage() {
                       htmlFor="orchModelSelect"
                       className="block text-xs text-slate-400 mb-1"
                     >
-                      ModÃ¨le orchestrateur
+                      Mod\u00e8le orchestrateur
                     </label>
                     <select
                       id="orchModelSelect"
@@ -1475,7 +1505,7 @@ export default function HomePage() {
                     onClick={() => refreshLiveModels()}
                     className="text-[11px] text-indigo-400 hover:text-indigo-300 underline disabled:opacity-50 cursor-pointer"
                   >
-                    {loadingModels ? "Actualisation..." : "Actualiser modÃ¨les"}
+                    {loadingModels ? "Actualisation..." : "Actualiser mod\u00e8les"}
                   </button>
                 </div>
                 <select
@@ -1597,7 +1627,7 @@ export default function HomePage() {
             {dialogueEvaluations.length > 0 && (
               <div className="rounded-xl border border-amber-800/50 bg-slate-900/90 backdrop-blur-sm p-5 space-y-3">
                 <h3 className="text-xs uppercase tracking-wider text-amber-300 font-semibold">
-                  Ã‰valuation de force de persuasion (Duel)
+                  \u00c9valuation de force de persuasion (Duel)
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {dialogueEvaluations.map((ev, i) => (
