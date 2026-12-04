@@ -268,9 +268,10 @@ const LEGACY_SUBDOMAIN_MAP: Record<string, string> = {
 
 export function normalizeDomainId(raw?: string | null): string {
   if (!raw) return KNOWLEDGE_TAXONOMY[0].id;
-  const trimmed = raw.trim();
-  if (KNOWLEDGE_TAXONOMY.some((d) => d.id === trimmed)) return trimmed;
-  const mapped = LEGACY_DOMAIN_MAP[trimmed.toLowerCase()];
+  const trimmed = raw.trim().toLowerCase();
+  const exact = KNOWLEDGE_TAXONOMY.find((d) => d.id.toLowerCase() === trimmed);
+  if (exact) return exact.id;
+  const mapped = LEGACY_DOMAIN_MAP[trimmed];
   return mapped || KNOWLEDGE_TAXONOMY[0].id;
 }
 
@@ -281,12 +282,247 @@ export function normalizeSubdomainId(
   const dom =
     KNOWLEDGE_TAXONOMY.find((d) => d.id === domainId) ?? KNOWLEDGE_TAXONOMY[0];
   if (raw) {
-    const trimmed = raw.trim();
-    if (dom.subdomains.some((s) => s.id === trimmed)) return trimmed;
-    const mapped = LEGACY_SUBDOMAIN_MAP[trimmed.toLowerCase()];
+    const trimmed = raw.trim().toLowerCase();
+    const exact = dom.subdomains.find((s) => s.id.toLowerCase() === trimmed);
+    if (exact) return exact.id;
+    const mapped = LEGACY_SUBDOMAIN_MAP[trimmed];
     if (mapped && dom.subdomains.some((s) => s.id === mapped)) return mapped;
+    const allSub = KNOWLEDGE_TAXONOMY.flatMap((d) => d.subdomains).find(
+      (s) => s.id.toLowerCase() === trimmed || s.label.toLowerCase() === trimmed
+    );
+    if (allSub) {
+      const parentDom = KNOWLEDGE_TAXONOMY.find((d) =>
+        d.subdomains.some((sub) => sub.id === allSub.id)
+      );
+      if (parentDom && parentDom.id === domainId) return allSub.id;
+    }
   }
   return dom.subdomains[0].id;
+}
+
+export function inferTaxonomyFromTopicHeuristic(topicText: string): {
+  domainId: string;
+  subdomainId: string;
+} {
+  const lower = (topicText || "").toLowerCase();
+
+  const rules: Array<{
+    keywords: string[];
+    domainId: string;
+    subdomainId: string;
+  }> = [
+    {
+      keywords: [
+        "alignement",
+        "alignment",
+        "superintelligence",
+        "agi",
+        "contr\u00f4le humain",
+        "open-source",
+        "open source",
+      ],
+      domainId: "tech-work",
+      subdomainId: "ai-alignment",
+    },
+    {
+      keywords: [
+        "cybers\u00e9curit\u00e9",
+        "chiffrement",
+        "cloud",
+        "souverainet\u00e9 num\u00e9rique",
+        "cyber",
+      ],
+      domainId: "tech-work",
+      subdomainId: "cybersecurity-sovereignty",
+    },
+    {
+      keywords: [
+        "travail",
+        "\u00e9cole",
+        "\u00e9ducation",
+        "automatisation",
+        "emploi",
+        "salaire",
+      ],
+      domainId: "tech-work",
+      subdomainId: "work-education-automation",
+    },
+    {
+      keywords: [
+        "\u00e9nergie",
+        "nucl\u00e9aire",
+        "r\u00e9seau \u00e9lectrique",
+        "datacenter",
+        "centre de calcul",
+      ],
+      domainId: "tech-work",
+      subdomainId: "energy-infrastructures",
+    },
+    {
+      keywords: [
+        "math\u00e9matique",
+        "th\u00e9or\u00e8me",
+        "preuve",
+        "axiome",
+        "g\u00f6del",
+      ],
+      domainId: "exact-sciences",
+      subdomainId: "mathematics-foundations",
+    },
+    {
+      keywords: [
+        "physique",
+        "quantique",
+        "cosmologie",
+        "relativit\u00e9",
+        "everett",
+        "copenhague",
+        "thermodynamique",
+      ],
+      domainId: "exact-sciences",
+      subdomainId: "physics-cosmology",
+    },
+    {
+      keywords: [
+        "algorithme",
+        "informatique",
+        "r\u00e9seau de neurones",
+        "logiciel",
+        "calculabilit\u00e9",
+      ],
+      domainId: "exact-sciences",
+      subdomainId: "computer-science-algorithms",
+    },
+    {
+      keywords: [
+        "biologie",
+        "\u00e9volution",
+        "\u00e9pig\u00e9n\u00e9tique",
+        "g\u00e9n\u00e9tique",
+        "darwin",
+        "esp\u00e8ce",
+      ],
+      domainId: "exact-sciences",
+      subdomainId: "biology-evolution",
+    },
+    {
+      keywords: [
+        "d\u00e9mocratie",
+        "tirage au sort",
+        "\u00e9lection",
+        "institution",
+        "citoyen",
+      ],
+      domainId: "politics-society",
+      subdomainId: "democracy-institutions",
+    },
+    {
+      keywords: [
+        "\u00e9conomie",
+        "pib",
+        "revenu universel",
+        "march\u00e9",
+        "inflation",
+        "capitalisme",
+      ],
+      domainId: "politics-society",
+      subdomainId: "economy-social-models",
+    },
+    {
+      keywords: [
+        "g\u00e9opolitique",
+        "multipolarit\u00e9",
+        "souverainet\u00e9",
+        "diplomatie",
+        "guerre",
+        "relations internationales",
+      ],
+      domainId: "politics-society",
+      subdomainId: "geopolitics-international-relations",
+    },
+    {
+      keywords: [
+        "droit",
+        "libert\u00e9",
+        "vie priv\u00e9e",
+        "censure",
+        "mod\u00e9ration",
+        "loi",
+      ],
+      domainId: "politics-society",
+      subdomainId: "law-civil-liberties",
+    },
+    {
+      keywords: [
+        "\u00e9cologie",
+        "climat",
+        "carbone",
+        "sobri\u00e9t\u00e9",
+        "transition \u00e9cologique",
+        "environnement",
+      ],
+      domainId: "politics-society",
+      subdomainId: "ecological-transition-governance",
+    },
+    {
+      keywords: [
+        "conscience",
+        "libre arbitre",
+        "d\u00e9terminisme",
+        "m\u00e9taphysique",
+        "qualia",
+      ],
+      domainId: "philosophy-ethics",
+      subdomainId: "metaphysics-consciousness",
+    },
+    {
+      keywords: [
+        "\u00e9thique",
+        "bio\u00e9thique",
+        "utilitarisme",
+        "morale",
+        "embryon",
+      ],
+      domainId: "philosophy-ethics",
+      subdomainId: "ethics-bioethics",
+    },
+    {
+      keywords: [
+        "\u00e9pist\u00e9mologie",
+        "connaissance",
+        "v\u00e9rit\u00e9",
+        "objectivit\u00e9",
+        "reproductibilit\u00e9",
+      ],
+      domainId: "philosophy-ethics",
+      subdomainId: "epistemology-knowledge",
+    },
+    {
+      keywords: [
+        "histoire",
+        "civilisation",
+        "la\u00efcit\u00e9",
+        "religion",
+        "psychologie",
+        "art",
+        "esth\u00e9tique",
+        "litt\u00e9rature",
+      ],
+      domainId: "culture-history-religion",
+      subdomainId: "history-civilizations",
+    },
+  ];
+
+  for (const r of rules) {
+    if (r.keywords.some((kw) => lower.includes(kw))) {
+      return { domainId: r.domainId, subdomainId: r.subdomainId };
+    }
+  }
+
+  return {
+    domainId: "philosophy-ethics",
+    subdomainId: "epistemology-knowledge",
+  };
 }
 
 export function getDomainLabel(domainId?: string | null): string {
@@ -311,8 +547,6 @@ export function getSubdomainLabel(
 }
 
 export interface SurpriseConfig {
-  domainId: string;
-  subdomainId: string;
   topic: string;
   mode: "debate" | "dialogue";
   participantCount: number;
@@ -365,8 +599,6 @@ export function buildSurpriseConfig(
     : [];
 
   return {
-    domainId: domainObj.id,
-    subdomainId: subdomainObj.id,
     topic,
     mode,
     participantCount,

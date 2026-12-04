@@ -94,10 +94,9 @@ export default function HomePage() {
   const [tokenBudget, setTokenBudget] = useState<number>(100000);
   const [tokensUsed, setTokensUsed] = useState<number>(0);
 
-  const initialDomain = KNOWLEDGE_TAXONOMY[0];
-  const [domainId, setDomainId] = useState<string>(initialDomain.id);
-  const [subdomainId, setSubdomainId] = useState<string>(
-    initialDomain.subdomains[0].id
+  const [classifiedDomainId, setClassifiedDomainId] = useState<string | null>(null);
+  const [classifiedSubdomainId, setClassifiedSubdomainId] = useState<string | null>(
+    null
   );
 
   const [mode, setMode] = useState<"debate" | "dialogue">("debate");
@@ -143,23 +142,14 @@ export default function HomePage() {
 
   const [history, setHistory] = useState<DebateRecord[]>([]);
 
-  const currentDomainDef =
-    KNOWLEDGE_TAXONOMY.find((d) => d.id === domainId) ?? KNOWLEDGE_TAXONOMY[0];
-
-  function handleDomainChange(nextDomainId: string) {
-    setDomainId(nextDomainId);
-    const nextSub = normalizeSubdomainId(nextDomainId, subdomainId);
-    setSubdomainId(nextSub);
-  }
-
   function handleSurpriseMe() {
     setErrorMsg(null);
     const surprise = buildSurpriseConfig(
       availableGeminiModels,
       availableOpenRouterModels
     );
-    setDomainId(surprise.domainId);
-    setSubdomainId(surprise.subdomainId);
+    setClassifiedDomainId(null);
+    setClassifiedSubdomainId(null);
     setTopic(surprise.topic);
     setMode(surprise.mode);
     setParticipantCount(surprise.participantCount);
@@ -447,8 +437,9 @@ export default function HomePage() {
       setActiveDebateId(loadedDebate.id);
       setTopic(loadedDebate.topic);
       const normDom = normalizeDomainId(loadedDebate.domain_id);
-      setDomainId(normDom);
-      setSubdomainId(normalizeSubdomainId(normDom, loadedDebate.subdomain_id));
+      const normSub = normalizeSubdomainId(normDom, loadedDebate.subdomain_id);
+      setClassifiedDomainId(normDom);
+      setClassifiedSubdomainId(normSub);
       setFraming(orchMsgs[0]?.content ?? null);
       setFramingTokens(null);
       setSummary(loadedDebate.consensus_summary ?? null);
@@ -565,6 +556,8 @@ export default function HomePage() {
       setHistory((prev) => prev.filter((d) => d.id !== debateId));
       if (activeDebateId === debateId) {
         setActiveDebateId(null);
+        setClassifiedDomainId(null);
+        setClassifiedSubdomainId(null);
         setFraming(null);
         setParticipants([]);
         setDialogueEntries([]);
@@ -640,6 +633,8 @@ export default function HomePage() {
     setFollowUp(null);
     setSummary(null);
     setActiveDebateId(null);
+    setClassifiedDomainId(null);
+    setClassifiedSubdomainId(null);
   }
 
   async function callStep(
@@ -656,8 +651,8 @@ export default function HomePage() {
       body: JSON.stringify({
         step,
         topic: topic.trim(),
-        domainId,
-        subdomainId,
+        domainId: classifiedDomainId,
+        subdomainId: classifiedSubdomainId,
         mode,
         geminiKey: geminiKey.trim(),
         openrouterKey: openrouterKey.trim(),
@@ -727,6 +722,8 @@ export default function HomePage() {
     e.preventDefault();
     setErrorMsg(null);
     setEngineNotice(null);
+    setClassifiedDomainId(null);
+    setClassifiedSubdomainId(null);
     setFraming(null);
     setFramingTokens(null);
     setFollowUp(null);
@@ -752,11 +749,25 @@ export default function HomePage() {
 
     setRunning(true);
     try {
+      setProgressLabel("Classification par l'orchestrateur...");
+      const classRes = await callStep(accessToken, "classify", {});
+      const domId: string = classRes.domainId;
+      const subId: string = classRes.subdomainId;
+      setClassifiedDomainId(domId);
+      setClassifiedSubdomainId(subId);
+
       setProgressLabel("1 \u2014 Cadrage...");
-      const { debateId } = await callStep(accessToken, "create", {});
+      const { debateId } = await callStep(accessToken, "create", {
+        domainId: domId,
+        subdomainId: subId,
+      });
       setActiveDebateId(debateId);
 
-      const framingRes = await callStep(accessToken, "framing", { debateId });
+      const framingRes = await callStep(accessToken, "framing", {
+        debateId,
+        domainId: domId,
+        subdomainId: subId,
+      });
       const framingText: string = framingRes.framing;
       setFraming(framingText);
       setFramingTokens(framingRes.tokensUsed ?? null);
@@ -770,6 +781,8 @@ export default function HomePage() {
             setProgressLabel(t.dialogueTurnLabel(round, speakerName));
             const replyRes = await callStep(accessToken, "dialogue_reply", {
               debateId,
+              domainId: domId,
+              subdomainId: subId,
               payload: {
                 participantIndex: pIdx,
                 roundNumber: round,
@@ -807,6 +820,8 @@ export default function HomePage() {
         setProgressLabel("Synth\u00e8se & notation...");
         const sumRes = await callStep(accessToken, "summary", {
           debateId,
+          domainId: domId,
+          subdomainId: subId,
           payload: {
             framing: framingText,
             dialogueEntries: collected.map((c) => ({
@@ -846,6 +861,8 @@ export default function HomePage() {
           initialCards.map(async (card) => {
             const res = await callStep(accessToken, "participant_turn1", {
               debateId,
+              domainId: domId,
+              subdomainId: subId,
               payload: { participantIndex: card.index, framing: framingText },
             });
             setParticipants((prev) =>
@@ -883,6 +900,8 @@ export default function HomePage() {
           setProgressLabel(t.followUpTitle);
           const followRes = await callStep(accessToken, "followup", {
             debateId,
+            domainId: domId,
+            subdomainId: subId,
             payload: { framing: framingText, replies1: turn1Results },
           });
           lastFollowUp = followRes.followUp;
@@ -896,6 +915,8 @@ export default function HomePage() {
             turn1Results.map(async (r1) => {
               const res = await callStep(accessToken, "participant_turn2", {
                 debateId,
+                domainId: domId,
+                subdomainId: subId,
                 payload: {
                   participantIndex: r1.index,
                   framing: framingText,
@@ -945,6 +966,8 @@ export default function HomePage() {
         setProgressLabel(`${t.summaryTitle} & notation...`);
         const sumRes = await callStep(accessToken, "summary", {
           debateId,
+          domainId: domId,
+          subdomainId: subId,
           payload: {
             framing: framingText,
             replies1: turn1Results,
@@ -999,10 +1022,10 @@ export default function HomePage() {
         onChange={(e) => handleLangChange(e.target.value as UiLang)}
         className="rounded-lg bg-slate-900/90 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
       >
-        <option value="fr">Fran\u00e7ais</option>
+        <option value="fr">Fran&ccedil;ais</option>
         <option value="en">English</option>
         <option value="de">Deutsch</option>
-        <option value="es">Espa\u00f1ol</option>
+        <option value="es">Espa&ntilde;ol</option>
       </select>
     </div>
   );
@@ -1277,52 +1300,6 @@ export default function HomePage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="domainSelect"
-                    className="block text-xs text-slate-400 mb-1"
-                  >
-                    Domaine
-                  </label>
-                  <select
-                    id="domainSelect"
-                    value={domainId}
-                    onChange={(e) => handleDomainChange(e.target.value)}
-                    disabled={running}
-                    className="w-full rounded-lg bg-slate-950/90 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
-                  >
-                    {KNOWLEDGE_TAXONOMY.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="subdomainSelect"
-                    className="block text-xs text-slate-400 mb-1"
-                  >
-                    Sous-domaine
-                  </label>
-                  <select
-                    id="subdomainSelect"
-                    value={subdomainId}
-                    onChange={(e) => setSubdomainId(e.target.value)}
-                    disabled={running}
-                    className="w-full rounded-lg bg-slate-950/90 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
-                  >
-                    {currentDomainDef.subdomains.map((sub) => (
-                      <option key={sub.id} value={sub.id}>
-                        {sub.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
               <textarea
                 rows={3}
                 value={topic}
@@ -1330,6 +1307,31 @@ export default function HomePage() {
                 placeholder={t.topicPlaceholder}
                 className="w-full rounded-lg bg-slate-950/90 border border-slate-800 p-3 text-sm"
               />
+
+              <div className="rounded-lg border border-slate-800/90 bg-slate-950/70 p-3 text-xs space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-slate-400">
+                    Classification automatique par l&apos;orchestrateur :
+                  </span>
+                  {classifiedDomainId && classifiedSubdomainId ? (
+                    <span className="font-medium text-indigo-300">
+                      {getDomainLabel(classifiedDomainId)} &middot;{" "}
+                      {getSubdomainLabel(
+                        classifiedDomainId,
+                        classifiedSubdomainId
+                      )}
+                    </span>
+                  ) : (
+                    <span className="text-slate-500 italic">
+                      D\u00e9termin\u00e9e \u00e0 partir de votre sujet au lancement
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  R\u00e9f\u00e9rentiel ({KNOWLEDGE_TAXONOMY.length} domaines) :{" "}
+                  {KNOWLEDGE_TAXONOMY.map((d) => d.label).join(" \u00b7 ")}
+                </p>
+              </div>
 
               {mode === "debate" ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

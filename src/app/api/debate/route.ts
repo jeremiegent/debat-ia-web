@@ -3,7 +3,12 @@ import { createClient } from "@supabase/supabase-js";
 import { GoogleGenAI } from "@google/genai";
 import OpenAI from "openai";
 import { decryptSecret } from "@/lib/crypto";
-import { normalizeDomainId, normalizeSubdomainId } from "@/lib/taxonomy";
+import {
+  KNOWLEDGE_TAXONOMY,
+  inferTaxonomyFromTopicHeuristic,
+  normalizeDomainId,
+  normalizeSubdomainId,
+} from "@/lib/taxonomy";
 
 const DEFAULT_ANGLES = [
   "Adopt an evidence-based empirical and scientific mechanism approach.",
@@ -117,6 +122,37 @@ function parseJudgeEvaluations(
   return result;
 }
 
+function parseClassificationResponse(
+  rawText: string,
+  topicText: string
+): { domainId: string; subdomainId: string } {
+  const fallback = inferTaxonomyFromTopicHeuristic(topicText);
+  const cleaned = rawText
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/```$/i, "")
+    .trim();
+
+  const match = cleaned.match(/\{[\s\S]*\}/);
+  if (match) {
+    try {
+      const parsed = JSON.parse(match[0]) as {
+        domainId?: string;
+        subdomainId?: string;
+      };
+      const domId = normalizeDomainId(parsed.domainId || fallback.domainId);
+      const subId = normalizeSubdomainId(
+        domId,
+        parsed.subdomainId || fallback.subdomainId
+      );
+      return { domainId: domId, subdomainId: subId };
+    } catch {
+      // Fallback
+    }
+  }
+  return fallback;
+}
+
 async function discoverLiveGeminiModels(ai: GoogleGenAI): Promise<string[]> {
   try {
     const discovered: string[] = [];
@@ -209,8 +245,6 @@ export async function POST(req: Request) {
       topic,
       domainId: rawDomainId,
       subdomainId: rawSubdomainId,
-      domain: legacyDomain,
-      subdomain: legacySubdomain,
       mode,
       geminiKey: rawGeminiKey,
       openrouterKey: rawOpenRouterKey,
@@ -328,11 +362,6 @@ export async function POST(req: Request) {
     const orchTimeout = Number(orchestratorTimeoutMs) || 25000;
     const partTimeout = Number(participantTimeoutMs) || 25000;
     const topicRef = String(topic || payload?.topic || "").trim();
-    const resolvedDomainId = normalizeDomainId(rawDomainId || legacyDomain);
-    const resolvedSubdomainId = normalizeSubdomainId(
-      resolvedDomainId,
-      rawSubdomainId || legacySubdomain
-    );
     const isManual = modelSelectionMode === "manual";
     const isManualOrch =
       orchestratorSelectionMode === "manual" &&
@@ -637,10 +666,49 @@ export async function POST(req: Request) {
       };
     }
 
+    if (step === "classify") {
+      if (!topicRef) {
+        return NextResponse.json({ error: "Sujet manquant." }, { status: 400 });
+      }
+      const catalogText = KNOWLEDGE_TAXONOMY.map(
+        (d) =>
+          `- domainId="${d.id}" (${d.label}): subdomains = [${d.subdomains
+            .map((s) => `"${s.id}" (${s.label})`)
+            .join(", ")}]`
+      ).join("\n");
+
+      const classifyPrompt = `You are a taxonomy classifier. Classify the user's debate/dialogue topic into ONE canonical domainId and ONE canonical subdomainId from the allowed list below.
+Allowed taxonomy:
+${catalogText}
+
+Topic: "${topicRef}"
+Output ONLY valid JSON with this exact shape:
+{"domainId":"...","subdomainId":"..."}`;
+
+      const orchRes = await askOrchestrator(classifyPrompt);
+      const classified = parseClassificationResponse(orchRes.text, topicRef);
+
+      return NextResponse.json({
+        domainId: classified.domainId,
+        subdomainId: classified.subdomainId,
+        tokensUsed: orchRes.tokensUsed,
+        notice: orchRes.notice,
+      });
+    }
+
     if (step === "create") {
       if (!topicRef) {
         return NextResponse.json({ error: "Sujet manquant." }, { status: 400 });
       }
+      const heuristic = inferTaxonomyFromTopicHeuristic(topicRef);
+      const resolvedDomainId = normalizeDomainId(
+        rawDomainId || heuristic.domainId
+      );
+      const resolvedSubdomainId = normalizeSubdomainId(
+        resolvedDomainId,
+        rawSubdomainId || heuristic.subdomainId
+      );
+
       const { data: debate, error } = await supabase
         .from("debates")
         .insert({
@@ -661,8 +729,20 @@ export async function POST(req: Request) {
           { status: 500 }
         );
       }
-      return NextResponse.json({ debateId: debate.id });
+      return NextResponse.json({
+        debateId: debate.id,
+        domainId: resolvedDomainId,
+        subdomainId: resolvedSubdomainId,
+      });
     }
+
+    const resolvedDomainId = normalizeDomainId(
+      rawDomainId || inferTaxonomyFromTopicHeuristic(topicRef).domainId
+    );
+    const resolvedSubdomainId = normalizeSubdomainId(
+      resolvedDomainId,
+      rawSubdomainId || inferTaxonomyFromTopicHeuristic(topicRef).subdomainId
+    );
 
     if (step === "framing") {
       const orchRes = await askOrchestrator(
@@ -687,7 +767,11 @@ Formulate a clear, sharp problem statement (max 4 lines) opening a multi-perspec
       });
       await supabase
         .from("debates")
-        .update({ orchestrator_model: orchRes.modelUsed })
+        .update({
+          orchestrator_model: orchRes.modelUsed,
+          domain_id: resolvedDomainId,
+          subdomain_id: resolvedSubdomainId,
+        })
         .eq("id", debateId);
 
       return NextResponse.json({
@@ -972,6 +1056,8 @@ ${contributions
           status: "completed",
           consensus_summary: orchRes.text,
           orchestrator_model: orchRes.modelUsed,
+          domain_id: resolvedDomainId,
+          subdomain_id: resolvedSubdomainId,
         })
         .eq("id", debateId);
 
