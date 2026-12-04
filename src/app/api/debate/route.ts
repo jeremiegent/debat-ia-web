@@ -71,19 +71,18 @@ function clampScore(val: unknown): number {
   return Math.round(Math.min(100, Math.max(0, num)) * 100) / 100;
 }
 
+function stripCodeFences(rawText: string): string {
+  const lines = rawText.trim().split(/\r?\n/);
+  const filtered = lines.filter((line) => !line.trim().startsWith("```"));
+  return filtered.join("\n").trim();
+}
+
 function parseJudgeEvaluations(
   rawText: string,
   contributions: EvaluationContribution[]
 ): Map<number, ParsedJudgeScore> {
   const result = new Map<number, ParsedJudgeScore>();
-  const cleaned = rawText
-    .replace(/^
-```json\s*/i, "")
-    .replace(/^
-```\s*/i, "")
-    .replace(/
-```$/i, "")
-    .trim();
+  const cleaned = stripCodeFences(rawText);
 
   const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
   if (jsonMatch) {
@@ -132,14 +131,7 @@ function parseClassificationResponse(
   topicText: string
 ): { domainId: string; subdomainId: string } {
   const fallback = inferTaxonomyFromTopicHeuristic(topicText);
-  const cleaned = rawText
-    .replace(/^
-```json\s*/i, "")
-    .replace(/^
-```\s*/i, "")
-    .replace(/
-```$/i, "")
-    .trim();
+  const cleaned = stripCodeFences(rawText);
 
   const match = cleaned.match(/\{[\s\S]*\}/);
   if (match) {
