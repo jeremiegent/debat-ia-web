@@ -6,7 +6,6 @@ import { createClient } from "@/lib/supabase/client";
 import { UI_TEXT, type UiLang } from "@/lib/i18n";
 import {
   KNOWLEDGE_TAXONOMY,
-  buildSurpriseConfig,
   getDomainLabel,
   getSubdomainLabel,
   normalizeDomainId,
@@ -74,11 +73,148 @@ interface EvaluationResultItem {
   judgeRationale?: string | null;
 }
 
+const SURPRISE_TOPICS_BY_LANG: Record<UiLang, string[]> = {
+  fr: [
+    "L'intelligence artificielle gÃ©nÃ©rale peut-elle possÃ©der une conscience phÃ©nomÃ©nale ou seulement simuler ses comportements ?",
+    "Faut-il instaurer une taxe sur l'Ã©nergie consommÃ©e par les grands centres de donnÃ©es d'IA ?",
+    "La dÃ©mocratie reprÃ©sentative est-elle mieux servie par le tirage au sort citoyen ou par l'Ã©lection classique ?",
+    "Les mathÃ©matiques sont-elles dÃ©couvertes dans une rÃ©alitÃ© objective ou inventÃ©es par l'esprit humain ?",
+    "La prÃ©servation du patrimoine culturel doit-elle primer sur l'adaptation urbaine face au changement climatique ?",
+  ],
+  en: [
+    "Can artificial general intelligence possess genuine phenomenal consciousness, or only simulate its behavioral markers?",
+    "Should governments impose a dedicated energy levy on large-scale AI data centers?",
+    "Is representative democracy better served by sortition (citizens' assemblies) or traditional elections?",
+    "Are mathematical structures discovered in an objective realm or invented by human cognition?",
+    "Should cultural heritage preservation take priority over urban adaptation to climate change?",
+  ],
+  de: [
+    "Kann kÃ¼nstliche allgemeine Intelligenz echtes phÃ¤nomenales Bewusstsein besitzen oder nur dessen Verhalten simulieren?",
+    "Sollte eine gezielte Energieabgabe auf groÃŸe KI-Rechenzentren erhoben werden?",
+    "Dient die reprÃ¤sentative Demokratie besser dem Losverfahren (BÃ¼rgerrÃ¤ten) oder klassischen Wahlen?",
+    "Werden mathematische Strukturen in einer objektiven RealitÃ¤t entdeckt oder vom menschlichen Geist erfunden?",
+    "Sollte der Schutz des kulturellen Erbes Vorrang vor der baulichen Anpassung an den Klimawandel haben?",
+  ],
+  es: [
+    "Â¿Puede la inteligencia artificial general poseer conciencia fenomÃ©nica real o solo simular sus conductas?",
+    "Â¿DeberÃ­a aplicarse un gravamen energÃ©tico especÃ­fico a los grandes centros de datos de IA?",
+    "Â¿La democracia representativa funciona mejor mediante sorteo ciudadano o mediante elecciones tradicionales?",
+    "Â¿Las estructuras matemÃ¡ticas se descubren en un plano objetivo o se inventan en la mente humana?",
+    "Â¿Debe primar la preservaciÃ³n del patrimonio cultural sobre la adaptaciÃ³n urbana al cambio climÃ¡tico?",
+  ],
+};
+
+const EXTRA_LABELS: Record<
+  UiLang,
+  {
+    surpriseBtn: string;
+    autoClassTitle: string;
+    autoClassHint: string;
+    taxonomyRefLabel: string;
+    orchestratorLabel: string;
+    orchModeAuto: string;
+    orchModeManual: string;
+    orchModelLabel: string;
+    refreshModelsBtn: string;
+    refreshingModelsBtn: string;
+    engineNoticeTitle: string;
+    persuasionTitle: string;
+    bestPersuasion: string;
+    persuasionScoreLabel: string;
+    winnerBadge: string;
+    classifyingProgress: string;
+    framingProgress: string;
+    scoringProgress: string;
+  }
+> = {
+  fr: {
+    surpriseBtn: "Surprends-moi !",
+    autoClassTitle: "Classification automatique par l'orchestrateur :",
+    autoClassHint: "DÃ©terminÃ©e Ã  partir de votre sujet au lancement",
+    taxonomyRefLabel: "RÃ©fÃ©rentiel",
+    orchestratorLabel: "Orchestrateur",
+    orchModeAuto: "Automatique (dynamique)",
+    orchModeManual: "Choix manuel du LLM orchestrateur",
+    orchModelLabel: "ModÃ¨le orchestrateur",
+    refreshModelsBtn: "Actualiser modÃ¨les",
+    refreshingModelsBtn: "Actualisation...",
+    engineNoticeTitle: "Notification moteur / quota",
+    persuasionTitle: "Ã‰valuation de force de persuasion (Duel)",
+    bestPersuasion: "Meilleure force de persuasion",
+    persuasionScoreLabel: "Force de persuasion",
+    winnerBadge: "Vainqueur",
+    classifyingProgress: "Classification par l'orchestrateur...",
+    framingProgress: "1 â€” Cadrage...",
+    scoringProgress: "& notation...",
+  },
+  en: {
+    surpriseBtn: "Surprise me!",
+    autoClassTitle: "Automatic classification by the orchestrator:",
+    autoClassHint: "Determined from your topic upon launch",
+    taxonomyRefLabel: "Taxonomy",
+    orchestratorLabel: "Orchestrator",
+    orchModeAuto: "Automatic (dynamic)",
+    orchModeManual: "Manual orchestrator LLM selection",
+    orchModelLabel: "Orchestrator model",
+    refreshModelsBtn: "Refresh models",
+    refreshingModelsBtn: "Refreshing...",
+    engineNoticeTitle: "Engine / quota notice",
+    persuasionTitle: "Persuasion strength evaluation (Duel)",
+    bestPersuasion: "Strongest persuasion",
+    persuasionScoreLabel: "Persuasion score",
+    winnerBadge: "Winner",
+    classifyingProgress: "Classifying with orchestrator...",
+    framingProgress: "1 â€” Framing...",
+    scoringProgress: "& scoring...",
+  },
+  de: {
+    surpriseBtn: "Ãœberrasch mich!",
+    autoClassTitle: "Automatische Klassifizierung durch den Orchestrator:",
+    autoClassHint: "Wird beim Start aus Ihrem Thema bestimmt",
+    taxonomyRefLabel: "Referenzrahmen",
+    orchestratorLabel: "Orchestrator",
+    orchModeAuto: "Automatisch (dynamisch)",
+    orchModeManual: "Manuelle Auswahl des Orchestrator-LLM",
+    orchModelLabel: "Orchestrator-Modell",
+    refreshModelsBtn: "Modelle aktualisieren",
+    refreshingModelsBtn: "Aktualisiere...",
+    engineNoticeTitle: "Engine- / Kontingent-Hinweis",
+    persuasionTitle: "Bewertung der Ãœberzeugungskraft (Duell)",
+    bestPersuasion: "StÃ¤rkste Ãœberzeugungskraft",
+    persuasionScoreLabel: "Ãœberzeugungskraft",
+    winnerBadge: "Sieger",
+    classifyingProgress: "Klassifizierung durch Orchestrator...",
+    framingProgress: "1 â€” Rahmung...",
+    scoringProgress: "& Bewertung...",
+  },
+  es: {
+    surpriseBtn: "Â¡SorprÃ©ndeme!",
+    autoClassTitle: "ClasificaciÃ³n automÃ¡tica por el orquestador:",
+    autoClassHint: "Se determina a partir de tu tema al iniciar",
+    taxonomyRefLabel: "Referencia",
+    orchestratorLabel: "Orquestador",
+    orchModeAuto: "AutomÃ¡tico (dinÃ¡mico)",
+    orchModeManual: "SelecciÃ³n manual del LLM orquestador",
+    orchModelLabel: "Modelo orquestador",
+    refreshModelsBtn: "Actualizar modelos",
+    refreshingModelsBtn: "Actualizando...",
+    engineNoticeTitle: "Aviso de motor / cuota",
+    persuasionTitle: "EvaluaciÃ³n de fuerza de persuasiÃ³n (Duelo)",
+    bestPersuasion: "Mayor fuerza de persuasiÃ³n",
+    persuasionScoreLabel: "Fuerza de persuasiÃ³n",
+    winnerBadge: "Ganador",
+    classifyingProgress: "Clasificando con el orquestador...",
+    framingProgress: "1 â€” Planteamiento...",
+    scoringProgress: "& puntuaciÃ³n...",
+  },
+};
+
 export default function HomePage() {
   const [supabase] = useState(() => createClient());
 
   const [uiLang, setUiLang] = useState<UiLang>("fr");
   const t = UI_TEXT[uiLang];
+  const lx = EXTRA_LABELS[uiLang];
 
   const [user, setUser] = useState<User | null>(null);
   const [loadingAuth, setLoadingAuth] = useState(true);
@@ -146,24 +282,22 @@ export default function HomePage() {
 
   function handleSurpriseMe() {
     setErrorMsg(null);
-    const surprise = buildSurpriseConfig(
-      availableGeminiModels,
-      availableOpenRouterModels
-    );
+    const poolTopics = SURPRISE_TOPICS_BY_LANG[uiLang] || SURPRISE_TOPICS_BY_LANG.fr;
+    const pickedTopic =
+      poolTopics[Math.floor(Math.random() * poolTopics.length)] || poolTopics[0];
+    const pickedMode: "debate" | "dialogue" =
+      Math.random() < 0.45 ? "dialogue" : "debate";
+    const pickedParticipants = 2 + Math.floor(Math.random() * 4);
+    const pickedTurns = 2 + Math.floor(Math.random() * 3);
+
     setClassifiedDomainId(null);
     setClassifiedSubdomainId(null);
-    setTopic(surprise.topic);
-    setMode(surprise.mode);
-    setParticipantCount(surprise.participantCount);
-    setDialogueTurns(surprise.dialogueTurns);
-    setOrchestratorSelectionMode(surprise.orchestratorSelectionMode);
-    if (surprise.orchestratorModel) {
-      setOrchestratorModel(surprise.orchestratorModel);
-    }
-    setModelSelectionMode(surprise.modelSelectionMode);
-    if (surprise.selectedModels.length > 0) {
-      setSelectedModels(surprise.selectedModels);
-    }
+    setTopic(pickedTopic);
+    setMode(pickedMode);
+    setParticipantCount(pickedParticipants);
+    setDialogueTurns(pickedTurns);
+    setOrchestratorSelectionMode("auto");
+    setModelSelectionMode("auto");
   }
 
   const refreshLiveModels = useCallback(
@@ -754,14 +888,14 @@ export default function HomePage() {
 
     setRunning(true);
     try {
-      setProgressLabel("Classification par l'orchestrateur...");
+      setProgressLabel(lx.classifyingProgress);
       const classRes = await callStep(accessToken, "classify", {});
       const domId: string = classRes.domainId;
       const subId: string = classRes.subdomainId;
       setClassifiedDomainId(domId);
       setClassifiedSubdomainId(subId);
 
-      setProgressLabel("1 â€” Cadrage...");
+      setProgressLabel(lx.framingProgress);
       const { debateId } = await callStep(accessToken, "create", {
         domainId: domId,
         subdomainId: subId,
@@ -822,7 +956,7 @@ export default function HomePage() {
           };
         });
 
-        setProgressLabel("SynthÃ¨se & notation...");
+        setProgressLabel(`${t.summaryTitle} ${lx.scoringProgress}`);
         const sumRes = await callStep(accessToken, "summary", {
           debateId,
           domainId: domId,
@@ -968,7 +1102,7 @@ export default function HomePage() {
           };
         });
 
-        setProgressLabel(`${t.summaryTitle} & notation...`);
+        setProgressLabel(`${t.summaryTitle} ${lx.scoringProgress}`);
         const sumRes = await callStep(accessToken, "summary", {
           debateId,
           domainId: domId,
@@ -1287,7 +1421,7 @@ export default function HomePage() {
                     disabled={running}
                     className="rounded-lg border border-amber-500/60 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 px-3 py-1 text-xs font-medium disabled:opacity-50 transition cursor-pointer"
                   >
-                    Surprends-moi
+                    {lx.surpriseBtn}
                   </button>
                   <label htmlFor="modeSelect" className="text-xs text-slate-400">
                     {t.modeLabel}
@@ -1315,9 +1449,7 @@ export default function HomePage() {
 
               <div className="rounded-lg border border-slate-800/90 bg-slate-950/70 p-3 text-xs space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-slate-400">
-                    Classification automatique par l&apos;orchestrateur :
-                  </span>
+                  <span className="text-slate-400">{lx.autoClassTitle}</span>
                   {classifiedDomainId && classifiedSubdomainId ? (
                     <span className="font-medium text-indigo-300">
                       {getDomainLabel(classifiedDomainId)} Â·{" "}
@@ -1328,12 +1460,12 @@ export default function HomePage() {
                     </span>
                   ) : (
                     <span className="text-slate-500 italic">
-                      DÃ©terminÃ©e Ã  partir de votre sujet au lancement
+                      {lx.autoClassHint}
                     </span>
                   )}
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  RÃ©fÃ©rentiel ({KNOWLEDGE_TAXONOMY.length} domaines) :{" "}
+                  {lx.taxonomyRefLabel} ({KNOWLEDGE_TAXONOMY.length}) :{" "}
                   {KNOWLEDGE_TAXONOMY.map((d) => d.label).join(" Â· ")}
                 </p>
               </div>
@@ -1458,7 +1590,7 @@ export default function HomePage() {
                     htmlFor="orchModeSelect"
                     className="block text-xs text-slate-400 mb-1"
                   >
-                    Orchestrateur
+                    {lx.orchestratorLabel}
                   </label>
                   <select
                     id="orchModeSelect"
@@ -1471,8 +1603,8 @@ export default function HomePage() {
                     disabled={running}
                     className="w-full rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 text-xs text-slate-100"
                   >
-                    <option value="auto">Automatique (dynamique)</option>
-                    <option value="manual">Choix manuel du LLM orchestrateur</option>
+                    <option value="auto">{lx.orchModeAuto}</option>
+                    <option value="manual">{lx.orchModeManual}</option>
                   </select>
                 </div>
 
@@ -1482,7 +1614,7 @@ export default function HomePage() {
                       htmlFor="orchModelSelect"
                       className="block text-xs text-slate-400 mb-1"
                     >
-                      ModÃ¨le orchestrateur
+                      {lx.orchModelLabel}
                     </label>
                     <select
                       id="orchModelSelect"
@@ -1512,7 +1644,7 @@ export default function HomePage() {
                     onClick={() => refreshLiveModels()}
                     className="text-[11px] text-indigo-400 hover:text-indigo-300 underline disabled:opacity-50 cursor-pointer"
                   >
-                    {loadingModels ? "Actualisation..." : "Actualiser modÃ¨les"}
+                    {loadingModels ? lx.refreshingModelsBtn : lx.refreshModelsBtn}
                   </button>
                 </div>
                 <select
@@ -1579,7 +1711,7 @@ export default function HomePage() {
               {engineNotice && (
                 <div className="rounded-xl border border-amber-700/60 bg-amber-950/30 p-3.5 text-xs text-amber-200 space-y-1">
                   <p className="font-semibold text-amber-300">
-                    Notification moteur / quota
+                    {lx.engineNoticeTitle}
                   </p>
                   <p>{engineNotice}</p>
                 </div>
@@ -1634,7 +1766,7 @@ export default function HomePage() {
             {dialogueEvaluations.length > 0 && (
               <div className="rounded-xl border border-amber-800/50 bg-slate-900/90 backdrop-blur-sm p-5 space-y-3">
                 <h3 className="text-xs uppercase tracking-wider text-amber-300 font-semibold">
-                  Ã‰valuation de force de persuasion (Duel)
+                  {lx.persuasionTitle}
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {dialogueEvaluations.map((ev, i) => (
@@ -1652,7 +1784,7 @@ export default function HomePage() {
                       </div>
                       {ev.isWinner && (
                         <p className="text-[11px] text-amber-300 font-medium">
-                          Meilleure force de persuasion
+                          {lx.bestPersuasion}
                         </p>
                       )}
                       {ev.rationale && (
@@ -1724,11 +1856,11 @@ export default function HomePage() {
                         <div className="border-t border-slate-800 pt-2.5 space-y-1 text-xs">
                           <div className="flex items-center justify-between">
                             <span className="text-amber-300 font-semibold">
-                              Force de persuasion : {card.persuasionScore.toFixed(1)} / 100
+                              {lx.persuasionScoreLabel} : {card.persuasionScore.toFixed(1)} / 100
                             </span>
                             {card.isWinner && (
                               <span className="rounded bg-amber-500/20 border border-amber-500/50 px-1.5 py-0.5 text-[10px] text-amber-300">
-                                Vainqueur
+                                {lx.winnerBadge}
                               </span>
                             )}
                           </div>
