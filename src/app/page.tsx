@@ -78,7 +78,7 @@ export default function HomePage() {
   const [uiLang, setUiLang] = useState<UiLang>("fr");
   const t = UI_TEXT[uiLang];
 
-  const [user, setUser] = useState<User null |>(null);
+  const [user, setUser] = useState<User | null>(null);
   const [loadingAuth, setLoadingAuth] = useState(true);
 
   const [email, setEmail] = useState("");

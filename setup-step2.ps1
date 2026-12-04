@@ -624,7 +624,7 @@ async function discoverLiveOpenRouterFreeModels(
   desiredCount: number
 ): Promise<string[]> {
   try {
-    const res = await fetch("[https://openrouter.ai/api/v1/models](https://openrouter.ai/api/v1/models)", {
+    const res = await fetch("https://openrouter.ai/api/v1/models", {
       headers: openrouterKey ? { Authorization: `Bearer ${openrouterKey}` } : {},
       cache: "no-store",
     });
@@ -847,7 +847,7 @@ export async function POST(req: Request) {
 
     const ai = new GoogleGenAI({ apiKey: geminiKey });
     const openrouter = new OpenAI({
-      baseURL: "[https://openrouter.ai/api/v1](https://openrouter.ai/api/v1)",
+      baseURL: "https://openrouter.ai/api/v1",
       apiKey: openrouterKey,
     });
 
@@ -993,7 +993,7 @@ export async function POST(req: Request) {
             modelUsed: "limite-429",
             tokensUsed: estimateTokens(prompt, fallbackTxt),
             notice:
-              "Limite quotidienne OpenRouter atteinte (429 free-models-per-day). Ajoutez 10 crédits sur [https://openrouter.ai/settings/credits](https://openrouter.ai/settings/credits) pour débloquer 1000 requêtes/jour.",
+              "Limite quotidienne OpenRouter atteinte (429 free-models-per-day). Ajoutez 10 crédits sur https://openrouter.ai/settings/credits pour débloquer 1000 requêtes/jour.",
           };
         }
       }
@@ -1060,7 +1060,7 @@ export async function POST(req: Request) {
               text: errText,
               tokensUsed: estimateTokens(`${systemPrompt}\n${userMessage}`, errText),
               notice: isRateLimitError(err)
-                ? `Limite quotidienne OpenRouter atteinte (429 free-models-per-day) pour ${model}. Ajoutez 10 crédits sur [https://openrouter.ai/settings/credits](https://openrouter.ai/settings/credits) pour débloquer 1000 requêtes/jour.`
+                ? `Limite quotidienne OpenRouter atteinte (429 free-models-per-day) pour ${model}. Ajoutez 10 crédits sur https://openrouter.ai/settings/credits pour débloquer 1000 requêtes/jour.`
                 : undefined,
             };
           }
@@ -1104,7 +1104,7 @@ export async function POST(req: Request) {
           text: limTxt,
           tokensUsed: estimateTokens(`${systemPrompt}\n${userMessage}`, limTxt),
           notice:
-            "Limite quotidienne OpenRouter atteinte (429 free-models-per-day). Ajoutez 10 crédits sur [https://openrouter.ai/settings/credits](https://openrouter.ai/settings/credits) pour débloquer 1000 requêtes/jour.",
+            "Limite quotidienne OpenRouter atteinte (429 free-models-per-day). Ajoutez 10 crédits sur https://openrouter.ai/settings/credits pour débloquer 1000 requêtes/jour.",
         };
       }
 
@@ -2177,7 +2177,7 @@ export default function HomePage() {
   const [uiLang, setUiLang] = useState<UiLang>("fr");
   const t = UI_TEXT[uiLang];
 
-  const [user, setUser] = useState<User null |>(null);
+  const [user, setUser] = useState<User | null>(null);
   const [loadingAuth, setLoadingAuth] = useState(true);
 
   const [email, setEmail] = useState("");
