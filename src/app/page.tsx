@@ -18,6 +18,8 @@ import type { User } from "@supabase/supabase-js";
 interface DebateRecord {
   id: string;
   topic: string;
+  domain?: string | null;
+  subdomain?: string | null;
   domain_id?: string | null;
   subdomain_id?: string | null;
   orchestrator_model?: string | null;
@@ -232,9 +234,7 @@ export default function HomePage() {
   const loadHistory = useCallback(async () => {
     const { data } = await supabase
       .from("debates")
-      .select(
-        "id, topic, domain_id, subdomain_id, orchestrator_model, mode, status, consensus_summary, created_at"
-      )
+      .select("*")
       .order("created_at", { ascending: false })
       .limit(15);
     if (data) setHistory(data);
@@ -254,13 +254,13 @@ export default function HomePage() {
           keysJson = rawText ? JSON.parse(rawText) : {};
         } catch {
           keysJson = {
-            error: rawText || `R\u00e9ponse non-JSON (HTTP ${res.status})`,
+            error: rawText || `RÃ©ponse non-JSON (HTTP ${res.status})`,
           };
         }
 
         if (!res.ok) {
           setErrorMsg(
-            `[GET /api/keys \u00b7 HTTP ${res.status}] ${
+            `[GET /api/keys Â· HTTP ${res.status}] ${
               typeof keysJson.error === "string"
                 ? keysJson.error
                 : "Erreur de synchronisation du profil."
@@ -295,7 +295,7 @@ export default function HomePage() {
 
         await refreshLiveModels(accessToken, gKey, oKey);
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : "Erreur r\u00e9seau";
+        const msg = err instanceof Error ? err.message : "Erreur rÃ©seau";
         setErrorMsg(`[GET /api/keys] ${msg}`);
       }
     },
@@ -436,8 +436,13 @@ export default function HomePage() {
       setMode(inferredDialogue ? "dialogue" : "debate");
       setActiveDebateId(loadedDebate.id);
       setTopic(loadedDebate.topic);
-      const normDom = normalizeDomainId(loadedDebate.domain_id);
-      const normSub = normalizeSubdomainId(normDom, loadedDebate.subdomain_id);
+      const normDom = normalizeDomainId(
+        loadedDebate.domain_id || loadedDebate.domain
+      );
+      const normSub = normalizeSubdomainId(
+        normDom,
+        loadedDebate.subdomain_id || loadedDebate.subdomain
+      );
       setClassifiedDomainId(normDom);
       setClassifiedSubdomainId(normSub);
       setFraming(orchMsgs[0]?.content ?? null);
@@ -520,7 +525,7 @@ export default function HomePage() {
         );
       }
     } catch {
-      setErrorMsg("Erreur r\u00e9seau.");
+      setErrorMsg("Erreur rÃ©seau.");
     }
   }
 
@@ -567,7 +572,7 @@ export default function HomePage() {
         setTopic("");
       }
     } catch {
-      setErrorMsg("Erreur r\u00e9seau lors de la suppression.");
+      setErrorMsg("Erreur rÃ©seau lors de la suppression.");
     }
   }
 
@@ -671,7 +676,7 @@ export default function HomePage() {
     });
     const data = await res.json();
     if (!res.ok) {
-      throw new Error(data.error || `Erreur \u00e0 l'\u00e9tape ${step}`);
+      throw new Error(data.error || `Erreur Ã  l'Ã©tape ${step}`);
     }
     if (data.notice) {
       setEngineNotice(data.notice);
@@ -756,7 +761,7 @@ export default function HomePage() {
       setClassifiedDomainId(domId);
       setClassifiedSubdomainId(subId);
 
-      setProgressLabel("1 \u2014 Cadrage...");
+      setProgressLabel("1 â€” Cadrage...");
       const { debateId } = await callStep(accessToken, "create", {
         domainId: domId,
         subdomainId: subId,
@@ -817,7 +822,7 @@ export default function HomePage() {
           };
         });
 
-        setProgressLabel("Synth\u00e8se & notation...");
+        setProgressLabel("SynthÃ¨se & notation...");
         const sumRes = await callStep(accessToken, "summary", {
           debateId,
           domainId: domId,
@@ -987,7 +992,7 @@ export default function HomePage() {
       setParticipants((prev) => prev.map((c) => ({ ...c, loading: false })));
       const msg =
         err instanceof Error ? err.message : "Erreur pendant l'orchestration.";
-      if (msg.includes("cl\u00e9s Gemini et OpenRouter")) {
+      if (msg.includes("clÃ©s Gemini et OpenRouter")) {
         setErrorMsg(t.errMissingKeys);
       } else {
         setErrorMsg(msg);
@@ -1022,10 +1027,10 @@ export default function HomePage() {
         onChange={(e) => handleLangChange(e.target.value as UiLang)}
         className="rounded-lg bg-slate-900/90 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
       >
-        <option value="fr">Fran&ccedil;ais</option>
+        <option value="fr">FranÃ§ais</option>
         <option value="en">English</option>
         <option value="de">Deutsch</option>
-        <option value="es">Espa&ntilde;ol</option>
+        <option value="es">EspaÃ±ol</option>
       </select>
     </div>
   );
@@ -1216,11 +1221,11 @@ export default function HomePage() {
                 <ul className="space-y-2">
                   {history.map((item) => {
                     const isSelected = activeDebateId === item.id;
-                    const domLabel = item.domain_id
-                      ? getDomainLabel(item.domain_id)
-                      : null;
-                    const subLabel = item.subdomain_id
-                      ? getSubdomainLabel(item.domain_id, item.subdomain_id)
+                    const rawDom = item.domain_id || item.domain;
+                    const rawSub = item.subdomain_id || item.subdomain;
+                    const domLabel = rawDom ? getDomainLabel(rawDom) : null;
+                    const subLabel = rawDom
+                      ? getSubdomainLabel(rawDom, rawSub)
                       : null;
                     return (
                       <li
@@ -1242,12 +1247,12 @@ export default function HomePage() {
                           {(domLabel || subLabel) && (
                             <p className="text-[11px] text-indigo-300/90">
                               {domLabel}
-                              {subLabel ? ` \u00b7 ${subLabel}` : ""}
+                              {subLabel ? ` Â· ${subLabel}` : ""}
                             </p>
                           )}
                           <p className="text-slate-400">
-                            {item.mode === "dialogue" ? t.modeDialogue : t.modeDebate} \u00b7{" "}
-                            {t.statusLabel} : {item.status} \u00b7 {t.clickToLoad}
+                            {item.mode === "dialogue" ? t.modeDialogue : t.modeDebate} Â·{" "}
+                            {t.statusLabel} : {item.status} Â· {t.clickToLoad}
                           </p>
                         </button>
                         <button
@@ -1258,7 +1263,7 @@ export default function HomePage() {
                           aria-label={t.deleteDebateTitle}
                           className="shrink-0 rounded px-2 py-1 text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 disabled:opacity-40 transition cursor-pointer"
                         >
-                          \u2715
+                          âœ•
                         </button>
                       </li>
                     );
@@ -1315,7 +1320,7 @@ export default function HomePage() {
                   </span>
                   {classifiedDomainId && classifiedSubdomainId ? (
                     <span className="font-medium text-indigo-300">
-                      {getDomainLabel(classifiedDomainId)} &middot;{" "}
+                      {getDomainLabel(classifiedDomainId)} Â·{" "}
                       {getSubdomainLabel(
                         classifiedDomainId,
                         classifiedSubdomainId
@@ -1323,13 +1328,13 @@ export default function HomePage() {
                     </span>
                   ) : (
                     <span className="text-slate-500 italic">
-                      D\u00e9termin\u00e9e \u00e0 partir de votre sujet au lancement
+                      DÃ©terminÃ©e Ã  partir de votre sujet au lancement
                     </span>
                   )}
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  R\u00e9f\u00e9rentiel ({KNOWLEDGE_TAXONOMY.length} domaines) :{" "}
-                  {KNOWLEDGE_TAXONOMY.map((d) => d.label).join(" \u00b7 ")}
+                  RÃ©fÃ©rentiel ({KNOWLEDGE_TAXONOMY.length} domaines) :{" "}
+                  {KNOWLEDGE_TAXONOMY.map((d) => d.label).join(" Â· ")}
                 </p>
               </div>
 
@@ -1477,7 +1482,7 @@ export default function HomePage() {
                       htmlFor="orchModelSelect"
                       className="block text-xs text-slate-400 mb-1"
                     >
-                      Mod\u00e8le orchestrateur
+                      ModÃ¨le orchestrateur
                     </label>
                     <select
                       id="orchModelSelect"
@@ -1507,7 +1512,7 @@ export default function HomePage() {
                     onClick={() => refreshLiveModels()}
                     className="text-[11px] text-indigo-400 hover:text-indigo-300 underline disabled:opacity-50 cursor-pointer"
                   >
-                    {loadingModels ? "Actualisation..." : "Actualiser mod\u00e8les"}
+                    {loadingModels ? "Actualisation..." : "Actualiser modÃ¨les"}
                   </button>
                 </div>
                 <select
@@ -1629,7 +1634,7 @@ export default function HomePage() {
             {dialogueEvaluations.length > 0 && (
               <div className="rounded-xl border border-amber-800/50 bg-slate-900/90 backdrop-blur-sm p-5 space-y-3">
                 <h3 className="text-xs uppercase tracking-wider text-amber-300 font-semibold">
-                  \u00c9valuation de force de persuasion (Duel)
+                  Ã‰valuation de force de persuasion (Duel)
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {dialogueEvaluations.map((ev, i) => (

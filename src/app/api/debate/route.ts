@@ -5,6 +5,8 @@ import OpenAI from "openai";
 import { decryptSecret } from "@/lib/crypto";
 import {
   KNOWLEDGE_TAXONOMY,
+  getDomainLabel,
+  getSubdomainLabel,
   inferTaxonomyFromTopicHeuristic,
   normalizeDomainId,
   normalizeSubdomainId,
@@ -39,7 +41,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   const safeMs = Math.min(120000, Math.max(5000, Number(ms) || 25000));
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
-      reject(new Error(`Timeout (${Math.round(safeMs / 1000)}s) \u2014 ${label}`));
+      reject(new Error(`Timeout (${Math.round(safeMs / 1000)}s) â€” ${label}`));
     }, safeMs);
     promise
       .then((val) => {
@@ -75,9 +77,12 @@ function parseJudgeEvaluations(
 ): Map<number, ParsedJudgeScore> {
   const result = new Map<number, ParsedJudgeScore>();
   const cleaned = rawText
-    .replace(/^```json\s*/i, "")
-    .replace(/^```\s*/i, "")
-    .replace(/```$/i, "")
+    .replace(/^
+```json\s*/i, "")
+    .replace(/^
+```\s*/i, "")
+    .replace(/
+```$/i, "")
     .trim();
 
   const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
@@ -98,7 +103,7 @@ function parseJudgeEvaluations(
               rationale:
                 typeof item.rationale === "string" && item.rationale.trim()
                   ? item.rationale.trim()
-                  : "\u00c9valuation de la force argumentative par l'orchestrateur.",
+                  : "Ã‰valuation de la force argumentative par l'orchestrateur.",
             });
           }
         }
@@ -114,7 +119,7 @@ function parseJudgeEvaluations(
       result.set(c.participantIndex, {
         score: clampScore(58 + lenBonus),
         rationale:
-          "Score estim\u00e9 par l'orchestrateur sur la clart\u00e9 et la structuration des arguments.",
+          "Score estimÃ© par l'orchestrateur sur la clartÃ© et la structuration des arguments.",
       });
     }
   }
@@ -128,9 +133,12 @@ function parseClassificationResponse(
 ): { domainId: string; subdomainId: string } {
   const fallback = inferTaxonomyFromTopicHeuristic(topicText);
   const cleaned = rawText
-    .replace(/^```json\s*/i, "")
-    .replace(/^```\s*/i, "")
-    .replace(/```$/i, "")
+    .replace(/^
+```json\s*/i, "")
+    .replace(/^
+```\s*/i, "")
+    .replace(/
+```$/i, "")
     .trim();
 
   const match = cleaned.match(/\{[\s\S]*\}/);
@@ -210,13 +218,99 @@ async function discoverLiveOpenRouterFreeModels(
   }
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function insertDebateFlexible(supabase: any, payload: Record<string, unknown>) {
+  const candidates: Array<Record<string, unknown>> = [
+    payload,
+    (() => {
+      const copy = { ...payload };
+      delete copy.domain_id;
+      delete copy.subdomain_id;
+      return copy;
+    })(),
+    (() => {
+      const copy = { ...payload };
+      delete copy.domain;
+      delete copy.subdomain;
+      return copy;
+    })(),
+    (() => {
+      const copy = { ...payload };
+      delete copy.domain_id;
+      delete copy.subdomain_id;
+      delete copy.domain;
+      delete copy.subdomain;
+      delete copy.orchestrator_model;
+      return copy;
+    })(),
+  ];
+
+  let lastErr: { message?: string } | null = null;
+  for (const row of candidates) {
+    const { data, error } = await supabase
+      .from("debates")
+      .insert(row)
+      .select()
+      .single();
+    if (!error && data) {
+      return { data, error: null };
+    }
+    lastErr = error;
+    const msg = String(error?.message ?? "");
+    if (!msg.includes("schema cache") && !msg.includes("column")) {
+      break;
+    }
+  }
+  return { data: null, error: lastErr };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function updateDebateFlexible(supabase: any, debateId: string, payload: Record<string, unknown>) {
+  const candidates: Array<Record<string, unknown>> = [
+    payload,
+    (() => {
+      const copy = { ...payload };
+      delete copy.domain_id;
+      delete copy.subdomain_id;
+      return copy;
+    })(),
+    (() => {
+      const copy = { ...payload };
+      delete copy.domain;
+      delete copy.subdomain;
+      return copy;
+    })(),
+    (() => {
+      const copy = { ...payload };
+      delete copy.domain_id;
+      delete copy.subdomain_id;
+      delete copy.domain;
+      delete copy.subdomain;
+      delete copy.orchestrator_model;
+      return copy;
+    })(),
+  ];
+
+  for (const row of candidates) {
+    const { error } = await supabase
+      .from("debates")
+      .update(row)
+      .eq("id", debateId);
+    if (!error) return;
+    const msg = String(error?.message ?? "");
+    if (!msg.includes("schema cache") && !msg.includes("column")) {
+      return;
+    }
+  }
+}
+
 export async function POST(req: Request) {
   try {
     const authHeader = req.headers.get("authorization");
     const token = authHeader?.replace("Bearer ", "");
     if (!token) {
       return NextResponse.json(
-        { error: "Non authentifi\u00e9." },
+        { error: "Non authentifiÃ©." },
         { status: 401 }
       );
     }
@@ -264,18 +358,23 @@ export async function POST(req: Request) {
       }
       const { data: debate, error: debateErr } = await supabase
         .from("debates")
-        .select(
-          "id, topic, domain_id, subdomain_id, orchestrator_model, mode, status, consensus_summary, created_at"
-        )
+        .select("*")
         .eq("id", debateId)
         .single();
 
       if (debateErr || !debate) {
         return NextResponse.json(
-          { error: "D\u00e9bat introuvable ou acc\u00e8s refus\u00e9." },
+          { error: "DÃ©bat introuvable ou accÃ¨s refusÃ©." },
           { status: 404 }
         );
       }
+
+      const normalizedDebate = {
+        ...debate,
+        domain_id: debate.domain_id || debate.domain || "philosophy-ethics",
+        subdomain_id:
+          debate.subdomain_id || debate.subdomain || "epistemology-knowledge",
+      };
 
       const { data: messages, error: msgErr } = await supabase
         .from("debate_messages")
@@ -286,7 +385,7 @@ export async function POST(req: Request) {
 
       if (msgErr) {
         return NextResponse.json(
-          { error: "Impossible de charger les messages du d\u00e9bat." },
+          { error: "Impossible de charger les messages du dÃ©bat." },
           { status: 500 }
         );
       }
@@ -300,7 +399,7 @@ export async function POST(req: Request) {
         .order("persuasion_score", { ascending: false });
 
       return NextResponse.json({
-        debate,
+        debate: normalizedDebate,
         messages: messages ?? [],
         evaluations: evaluations ?? [],
       });
@@ -350,7 +449,7 @@ export async function POST(req: Request) {
 
     if (!geminiKey || !openrouterKey) {
       return NextResponse.json(
-        { error: "Les cl\u00e9s Gemini et OpenRouter sont requises." },
+        { error: "Les clÃ©s Gemini et OpenRouter sont requises." },
         { status: 400 }
       );
     }
@@ -438,7 +537,7 @@ export async function POST(req: Request) {
               text: `Erreur orchestrateur choisi (${gModel}) : ${msg}`,
               modelUsed: gModel,
               tokensUsed: estimateTokens(prompt, msg),
-              notice: `L'orchestrateur s\u00e9lectionn\u00e9 (${gModel}) a rencontr\u00e9 une erreur : ${msg}`,
+              notice: `L'orchestrateur sÃ©lectionnÃ© (${gModel}) a rencontrÃ© une erreur : ${msg}`,
             };
           }
         } else {
@@ -472,7 +571,7 @@ export async function POST(req: Request) {
               text: `Erreur orchestrateur choisi (${orModel}) : ${msg}`,
               modelUsed: orModel,
               tokensUsed: estimateTokens(prompt, msg),
-              notice: `L'orchestrateur s\u00e9lectionn\u00e9 (${orModel}) a rencontr\u00e9 une erreur : ${msg}`,
+              notice: `L'orchestrateur sÃ©lectionnÃ© (${orModel}) a rencontrÃ© une erreur : ${msg}`,
             };
           }
         }
@@ -530,31 +629,31 @@ export async function POST(req: Request) {
             notice: geminiHitQuota
               ? "Quota/limite Gemini atteinte : bascule de l'orchestrateur sur OpenRouter (openrouter/free)."
               : geminiModels.length === 0
-                ? "Aucun mod\u00e8le Gemini d\u00e9tect\u00e9 dynamiquement : bascule de l'orchestrateur sur OpenRouter (openrouter/free)."
+                ? "Aucun modÃ¨le Gemini dÃ©tectÃ© dynamiquement : bascule de l'orchestrateur sur OpenRouter (openrouter/free)."
                 : `Gemini indisponible (${lastGeminiErr || "erreur"}) : bascule de l'orchestrateur sur OpenRouter (openrouter/free).`,
           };
         }
       } catch (err) {
         if (isRateLimitError(err)) {
           const fallbackTxt =
-            "Limite quotidienne des mod\u00e8les gratuits OpenRouter atteinte (429 free-models-per-day).";
+            "Limite quotidienne des modÃ¨les gratuits OpenRouter atteinte (429 free-models-per-day).";
           return {
             text: fallbackTxt,
             modelUsed: "limite-429",
             tokensUsed: estimateTokens(prompt, fallbackTxt),
             notice:
-              "Limite quotidienne OpenRouter atteinte (429 free-models-per-day). Ajoutez 10 cr\u00e9dits sur https://openrouter.ai/settings/credits pour d\u00e9bloquer 1000 requ\u00eates/jour.",
+              "Limite quotidienne OpenRouter atteinte (429 free-models-per-day). Ajoutez 10 crÃ©dits sur https://openrouter.ai/settings/credits pour dÃ©bloquer 1000 requÃªtes/jour.",
           };
         }
       }
 
-      const failTxt = "Aucun moteur d'orchestration n'a pu r\u00e9pondre dans le d\u00e9lai imparti.";
+      const failTxt = "Aucun moteur d'orchestration n'a pu rÃ©pondre dans le dÃ©lai imparti.";
       return {
         text: failTxt,
         modelUsed: "indisponible",
         tokensUsed: estimateTokens(prompt, failTxt),
         notice:
-          "Orchestration en \u00e9chec : v\u00e9rifiez vos cl\u00e9s/quotas ou augmentez le timeout de l'orchestrateur.",
+          "Orchestration en Ã©chec : vÃ©rifiez vos clÃ©s/quotas ou augmentez le timeout de l'orchestrateur.",
       };
     }
 
@@ -603,14 +702,14 @@ export async function POST(req: Request) {
           }
           if (manualMode) {
             const msg =
-              err instanceof Error ? err.message : "Erreur d'appel au mod\u00e8le";
+              err instanceof Error ? err.message : "Erreur d'appel au modÃ¨le";
             const errText = `[${model}] ${msg}`;
             return {
               modelUsed: model,
               text: errText,
               tokensUsed: estimateTokens(`${systemPrompt}\n${userMessage}`, errText),
               notice: isRateLimitError(err)
-                ? `Limite quotidienne OpenRouter atteinte (429 free-models-per-day) pour ${model}. Ajoutez 10 cr\u00e9dits sur https://openrouter.ai/settings/credits pour d\u00e9bloquer 1000 requ\u00eates/jour.`
+                ? `Limite quotidienne OpenRouter atteinte (429 free-models-per-day) pour ${model}. Ajoutez 10 crÃ©dits sur https://openrouter.ai/settings/credits pour dÃ©bloquer 1000 requÃªtes/jour.`
                 : undefined,
             };
           }
@@ -648,17 +747,17 @@ export async function POST(req: Request) {
         }
 
         const limTxt =
-          "Limite quotidienne des mod\u00e8les gratuits OpenRouter atteinte (429 free-models-per-day).";
+          "Limite quotidienne des modÃ¨les gratuits OpenRouter atteinte (429 free-models-per-day).";
         return {
           modelUsed: preferredModel || "limite-429",
           text: limTxt,
           tokensUsed: estimateTokens(`${systemPrompt}\n${userMessage}`, limTxt),
           notice:
-            "Limite quotidienne OpenRouter atteinte (429 free-models-per-day). Ajoutez 10 cr\u00e9dits sur https://openrouter.ai/settings/credits pour d\u00e9bloquer 1000 requ\u00eates/jour.",
+            "Limite quotidienne OpenRouter atteinte (429 free-models-per-day). Ajoutez 10 crÃ©dits sur https://openrouter.ai/settings/credits pour dÃ©bloquer 1000 requÃªtes/jour.",
         };
       }
 
-      const noReplyTxt = "Aucun mod\u00e8le gratuit n'a r\u00e9pondu dans le d\u00e9lai imparti.";
+      const noReplyTxt = "Aucun modÃ¨le gratuit n'a rÃ©pondu dans le dÃ©lai imparti.";
       return {
         modelUsed: preferredModel || "indisponible",
         text: noReplyTxt,
@@ -709,23 +808,21 @@ Output ONLY valid JSON with this exact shape:
         rawSubdomainId || heuristic.subdomainId
       );
 
-      const { data: debate, error } = await supabase
-        .from("debates")
-        .insert({
-          user_id: user.id,
-          topic: topicRef,
-          domain_id: resolvedDomainId,
-          subdomain_id: resolvedSubdomainId,
-          orchestrator_model: isManualOrch ? orchestratorModel.trim() : "auto",
-          mode: isDialogueMode ? "dialogue" : "debate",
-          status: "in_progress",
-        })
-        .select()
-        .single();
+      const { data: debate, error } = await insertDebateFlexible(supabase, {
+        user_id: user.id,
+        topic: topicRef,
+        domain: getDomainLabel(resolvedDomainId),
+        subdomain: getSubdomainLabel(resolvedDomainId, resolvedSubdomainId),
+        domain_id: resolvedDomainId,
+        subdomain_id: resolvedSubdomainId,
+        orchestrator_model: isManualOrch ? orchestratorModel.trim() : "auto",
+        mode: isDialogueMode ? "dialogue" : "debate",
+        status: "in_progress",
+      });
 
       if (error || !debate) {
         return NextResponse.json(
-          { error: `Cr\u00e9ation impossible : ${error?.message ?? "erreur inconnue"}` },
+          { error: `CrÃ©ation impossible : ${error?.message ?? "erreur inconnue"}` },
           { status: 500 }
         );
       }
@@ -765,14 +862,13 @@ Formulate a clear, sharp problem statement (max 4 lines) opening a multi-perspec
         model_used: orchRes.modelUsed,
         content: orchRes.text,
       });
-      await supabase
-        .from("debates")
-        .update({
-          orchestrator_model: orchRes.modelUsed,
-          domain_id: resolvedDomainId,
-          subdomain_id: resolvedSubdomainId,
-        })
-        .eq("id", debateId);
+      await updateDebateFlexible(supabase, debateId, {
+        orchestrator_model: orchRes.modelUsed,
+        domain: getDomainLabel(resolvedDomainId),
+        subdomain: getSubdomainLabel(resolvedDomainId, resolvedSubdomainId),
+        domain_id: resolvedDomainId,
+        subdomain_id: resolvedSubdomainId,
+      });
 
       return NextResponse.json({
         framing: orchRes.text,
@@ -996,7 +1092,7 @@ ${contributions
         const scoredRows = contributions.map((c) => {
           const evalItem = parsedMap.get(c.participantIndex) ?? {
             score: 60,
-            rationale: "\u00c9valuation argumentative de l'orchestrateur.",
+            rationale: "Ã‰valuation argumentative de l'orchestrateur.",
           };
           return {
             participantIndex: c.participantIndex,
@@ -1050,16 +1146,15 @@ ${contributions
         }
       }
 
-      await supabase
-        .from("debates")
-        .update({
-          status: "completed",
-          consensus_summary: orchRes.text,
-          orchestrator_model: orchRes.modelUsed,
-          domain_id: resolvedDomainId,
-          subdomain_id: resolvedSubdomainId,
-        })
-        .eq("id", debateId);
+      await updateDebateFlexible(supabase, debateId, {
+        status: "completed",
+        consensus_summary: orchRes.text,
+        orchestrator_model: orchRes.modelUsed,
+        domain: getDomainLabel(resolvedDomainId),
+        subdomain: getSubdomainLabel(resolvedDomainId, resolvedSubdomainId),
+        domain_id: resolvedDomainId,
+        subdomain_id: resolvedSubdomainId,
+      });
 
       return NextResponse.json({
         summary: orchRes.text,
@@ -1070,7 +1165,7 @@ ${contributions
       });
     }
 
-    return NextResponse.json({ error: "\u00c9tape inconnue." }, { status: 400 });
+    return NextResponse.json({ error: "Ã‰tape inconnue." }, { status: 400 });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Erreur interne.";
     return NextResponse.json({ error: message }, { status: 500 });
