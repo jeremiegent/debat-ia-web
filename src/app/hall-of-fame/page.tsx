@@ -1,628 +1,395 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
-import {
-  KNOWLEDGE_TAXONOMY,
-  getDomainLabel,
-  getSubdomainLabel,
-} from "@/lib/taxonomy";
+import { UI_TEXT, type UiLang } from "@/lib/i18n";
+import { KNOWLEDGE_TAXONOMY } from "@/lib/taxonomy";
 import { ArenaBackdrop } from "@/components/ArenaBackdrop";
 
 interface EvaluationRow {
   id: string;
-  debate_id: string;
   domain_id: string;
   subdomain_id: string;
-  mode: "debate" | "dialogue";
-  orchestrator_model: string;
+  mode: string;
+  orchestrator_model: string | null;
   participant_model: string;
-  participant_label: string;
   persuasion_score: number;
   is_winner: boolean;
-  judge_rationale: string | null;
   created_at: string;
 }
 
-interface ModelLeaderboardStats {
+interface ModelRankingItem {
   model: string;
-  participations: number;
-  wins: number;
-  losses: number;
-  winRate: number;
   avgScore: number;
-  representativeScore: number;
-  topDomain: string;
+  evaluationsCount: number;
+  winsCount: number;
+  winRate: number;
 }
+
+const HOF_LABELS: Record<
+  UiLang,
+  {
+    backArena: string;
+    title: string;
+    subtitle: string;
+    domainLabel: string;
+    allDomains: string;
+    subdomainLabel: string;
+    allSubdomains: string;
+    loadingText: string;
+    emptyText: string;
+    avgScoreLabel: string;
+    evalsLabel: string;
+    winsLabel: string;
+    winRateLabel: string;
+    colRank: string;
+    colModel: string;
+    colAvgScore: string;
+    colWinRate: string;
+    colEvals: string;
+  }
+> = {
+  fr: {
+    backArena: "Retour Ã  l'arÃ¨ne",
+    title: "Hall of Fame â€” Force de persuasion par domaine",
+    subtitle:
+      "Classement des modÃ¨les d'IA Ã©valuÃ©s uniquement sur leur force argumentative et de persuasion, indÃ©pendamment de leurs opinions.",
+    domainLabel: "Domaine",
+    allDomains: "Tous les domaines",
+    subdomainLabel: "Sous-domaine",
+    allSubdomains: "Tous les sous-domaines",
+    loadingText: "Chargement du classement...",
+    emptyText:
+      "Aucune Ã©valuation enregistrÃ©e pour ce filtre. Lancez un dÃ©bat ou un duel sur l'arÃ¨ne pour alimenter le Hall of Fame.",
+    avgScoreLabel: "Score moyen",
+    evalsLabel: "Ã‰valuations",
+    winsLabel: "Victoires",
+    winRateLabel: "Taux de victoire",
+    colRank: "Rang",
+    colModel: "ModÃ¨le IA",
+    colAvgScore: "Score moyen",
+    colWinRate: "Taux de victoire",
+    colEvals: "Ã‰valuations",
+  },
+  en: {
+    backArena: "Back to arena",
+    title: "Hall of Fame â€” Persuasion strength by domain",
+    subtitle:
+      "Ranking of AI models evaluated strictly on argumentative and persuasive strength, regardless of their stances.",
+    domainLabel: "Domain",
+    allDomains: "All domains",
+    subdomainLabel: "Subdomain",
+    allSubdomains: "All subdomains",
+    loadingText: "Loading leaderboard...",
+    emptyText:
+      "No evaluations recorded for this filter yet. Launch a debate or duel in the arena to populate the Hall of Fame.",
+    avgScoreLabel: "Average score",
+    evalsLabel: "Evaluations",
+    winsLabel: "Wins",
+    winRateLabel: "Win rate",
+    colRank: "Rank",
+    colModel: "AI Model",
+    colAvgScore: "Avg score",
+    colWinRate: "Win rate",
+    colEvals: "Evaluations",
+  },
+  de: {
+    backArena: "ZurÃ¼ck zur Arena",
+    title: "Hall of Fame â€” Ãœberzeugungskraft nach Bereich",
+    subtitle:
+      "Rangliste der KI-Modelle, bewertet allein nach argumentativer StÃ¤rke und Ãœberzeugungskraft, unabhÃ¤ngig von Standpunkten.",
+    domainLabel: "Bereich",
+    allDomains: "Alle Bereiche",
+    subdomainLabel: "Teilbereich",
+    allSubdomains: "Alle Teilbereiche",
+    loadingText: "Lade Rangliste...",
+    emptyText:
+      "FÃ¼r diesen Filter liegen noch keine Bewertungen vor. Starten Sie eine Debatte oder ein Duell in der Arena.",
+    avgScoreLabel: "Durchschnitt",
+    evalsLabel: "Bewertungen",
+    winsLabel: "Siege",
+    winRateLabel: "Siegquote",
+    colRank: "Platz",
+    colModel: "KI-Modell",
+    colAvgScore: "Schnitt",
+    colWinRate: "Siegquote",
+    colEvals: "Bewertungen",
+  },
+  es: {
+    backArena: "Volver a la arena",
+    title: "Hall of Fame â€” Fuerza de persuasiÃ³n por dominio",
+    subtitle:
+      "ClasificaciÃ³n de modelos de IA evaluados Ãºnicamente por su fuerza argumentativa y de persuasiÃ³n, sin importar sus posturas.",
+    domainLabel: "Dominio",
+    allDomains: "Todos los dominios",
+    subdomainLabel: "Subdominio",
+    allSubdomains: "Todos los subdominios",
+    loadingText: "Cargando clasificaciÃ³n...",
+    emptyText:
+      "AÃºn no hay evaluaciones para este filtro. Lanza un debate o un duelo en la arena para llenar el Hall of Fame.",
+    avgScoreLabel: "PuntuaciÃ³n media",
+    evalsLabel: "Evaluaciones",
+    winsLabel: "Victorias",
+    winRateLabel: "Tasa de victoria",
+    colRank: "Puesto",
+    colModel: "Modelo IA",
+    colAvgScore: "Media",
+    colWinRate: "Victorias",
+    colEvals: "Evaluaciones",
+  },
+};
 
 export default function HallOfFamePage() {
   const [supabase] = useState(() => createClient());
-
-  const [loading, setLoading] = useState(true);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [evaluations, setEvaluations] = useState<EvaluationRow[]>([]);
-
+  const [uiLang, setUiLang] = useState<UiLang>("fr");
   const [selectedDomain, setSelectedDomain] = useState<string>("all");
   const [selectedSubdomain, setSelectedSubdomain] = useState<string>("all");
-  const [selectedMode, setSelectedMode] = useState<string>("all");
-  const [selectedOrchestrator, setSelectedOrchestrator] = useState<string>("all");
+  const [rows, setRows] = useState<EvaluationRow[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
 
-  const [modelA, setModelA] = useState<string>("");
-  const [modelB, setModelB] = useState<string>("");
-
-  const availableSubdomains = useMemo(() => {
-    if (selectedDomain === "all") {
-      return KNOWLEDGE_TAXONOMY.flatMap((d) => d.subdomains);
+  useEffect(() => {
+    const savedLang = localStorage.getItem("debat_ui_lang") as UiLang | null;
+    if (savedLang && savedLang in UI_TEXT) {
+      setUiLang(savedLang);
     }
-    return (
-      KNOWLEDGE_TAXONOMY.find((d) => d.id === selectedDomain)?.subdomains ?? []
-    );
-  }, [selectedDomain]);
+  }, []);
+
+  const h = HOF_LABELS[uiLang];
 
   const loadEvaluations = useCallback(async () => {
     setLoading(true);
-    setErrorMsg(null);
     try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      const accessToken = sessionData.session?.access_token;
-      if (!accessToken) {
-        setErrorMsg("Session expir\u00e9e ou non authentifi\u00e9e.");
-        setLoading(false);
-        return;
+      let query = supabase
+        .from("debate_evaluations")
+        .select(
+          "id, domain_id, subdomain_id, mode, orchestrator_model, participant_model, persuasion_score, is_winner, created_at"
+        )
+        .order("created_at", { ascending: false })
+        .limit(500);
+
+      if (selectedDomain !== "all") {
+        query = query.eq("domain_id", selectedDomain);
+      }
+      if (selectedSubdomain !== "all") {
+        query = query.eq("subdomain_id", selectedSubdomain);
       }
 
-      const params = new URLSearchParams();
-      if (selectedDomain !== "all") params.set("domainId", selectedDomain);
-      if (selectedSubdomain !== "all") params.set("subdomainId", selectedSubdomain);
-      if (selectedMode !== "all") params.set("mode", selectedMode);
-      if (selectedOrchestrator !== "all") {
-        params.set("orchestrator", selectedOrchestrator);
-      }
-
-      const res = await fetch(`/api/evaluations?${params.toString()}`, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-        cache: "no-store",
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setErrorMsg(json.error || "Impossible de charger le Hall of Fame.");
-        setLoading(false);
-        return;
-      }
-
-      const rows: EvaluationRow[] = Array.isArray(json.evaluations)
-        ? json.evaluations.map((r: EvaluationRow) => ({
-            ...r,
-            persuasion_score: Number(r.persuasion_score) || 0,
-          }))
-        : [];
-      setEvaluations(rows);
-
-      const distinctModels = Array.from(
-        new Set(rows.map((r) => r.participant_model).filter(Boolean))
-      );
-      if (distinctModels.length > 0) {
-        setModelA((prev) =>
-          prev && distinctModels.includes(prev) ? prev : distinctModels[0]
-        );
-        setModelB((prev) =>
-          prev && distinctModels.includes(prev)
-            ? prev
-            : distinctModels[1] || distinctModels[0]
-        );
-      }
-    } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : "Erreur r\u00e9seau.");
+      const { data } = await query;
+      setRows((data as EvaluationRow[]) ?? []);
     } finally {
       setLoading(false);
     }
-  }, [
-    supabase,
-    selectedDomain,
-    selectedSubdomain,
-    selectedMode,
-    selectedOrchestrator,
-  ]);
+  }, [supabase, selectedDomain, selectedSubdomain]);
 
   useEffect(() => {
     loadEvaluations();
   }, [loadEvaluations]);
 
-  const orchestratorOptions = useMemo(() => {
-    return Array.from(
-      new Set(evaluations.map((e) => e.orchestrator_model).filter(Boolean))
-    );
-  }, [evaluations]);
+  const currentDomainObj = KNOWLEDGE_TAXONOMY.find(
+    (d) => d.id === selectedDomain
+  );
 
-  const leaderboard = useMemo<ModelLeaderboardStats[]>(() => {
-    const grouped = new Map<
-      string,
-      {
-        scores: number[];
-        wins: number;
-        domainCounts: Map<string, number>;
-      }
-    >();
-
-    for (const row of evaluations) {
-      const m = row.participant_model || "inconnu";
-      const cur = grouped.get(m) ?? {
-        scores: [],
-        wins: 0,
-        domainCounts: new Map<string, number>(),
-      };
-      cur.scores.push(row.persuasion_score);
-      if (row.is_winner) cur.wins += 1;
-      cur.domainCounts.set(
-        row.domain_id,
-        (cur.domainCounts.get(row.domain_id) ?? 0) + 1
-      );
-      grouped.set(m, cur);
-    }
-
-    const priorMean = 65;
-    const priorWeight = 3;
-
-    const list: ModelLeaderboardStats[] = Array.from(grouped.entries()).map(
-      ([model, info]) => {
-        const participations = info.scores.length;
-        const wins = info.wins;
-        const losses = Math.max(0, participations - wins);
-        const sum = info.scores.reduce((a, b) => a + b, 0);
-        const avgScore = participations > 0 ? sum / participations : 0;
-        const representativeScore =
-          (sum + priorWeight * priorMean) / (participations + priorWeight);
-        const winRate = participations > 0 ? (wins / participations) * 100 : 0;
-
-        let topDomId = "";
-        let topDomCount = 0;
-        for (const [dId, cnt] of info.domainCounts.entries()) {
-          if (cnt > topDomCount) {
-            topDomCount = cnt;
-            topDomId = dId;
-          }
-        }
-
-        return {
-          model,
-          participations,
-          wins,
-          losses,
-          winRate: Math.round(winRate * 10) / 10,
-          avgScore: Math.round(avgScore * 100) / 100,
-          representativeScore: Math.round(representativeScore * 100) / 100,
-          topDomain: topDomId ? getDomainLabel(topDomId) : "\u2014",
-        };
-      }
-    );
-
-    return list.sort(
-      (a, b) =>
-        b.representativeScore - a.representativeScore ||
-        b.avgScore - a.avgScore ||
-        b.wins - a.wins
-    );
-  }, [evaluations]);
-
-  const headToHead = useMemo(() => {
-    if (!modelA || !modelB) return null;
-
-    const byDebate = new Map<string, EvaluationRow[]>();
-    for (const row of evaluations) {
-      const list = byDebate.get(row.debate_id) ?? [];
-      list.push(row);
-      byDebate.set(row.debate_id, list);
-    }
-
-    let sharedDebates = 0;
-    let aHigher = 0;
-    let bHigher = 0;
-    let ties = 0;
-
-    for (const rows of byDebate.values()) {
-      const rowA = rows.find((r) => r.participant_model === modelA);
-      const rowB = rows.find((r) => r.participant_model === modelB);
-      if (rowA && rowB) {
-        sharedDebates += 1;
-        if (rowA.persuasion_score > rowB.persuasion_score) aHigher += 1;
-        else if (rowB.persuasion_score > rowA.persuasion_score) bHigher += 1;
-        else ties += 1;
-      }
-    }
-
-    const statsA = leaderboard.find((l) => l.model === modelA);
-    const statsB = leaderboard.find((l) => l.model === modelB);
-
-    return {
-      sharedDebates,
-      aHigher,
-      bHigher,
-      ties,
-      avgA: statsA?.avgScore ?? 0,
-      avgB: statsB?.avgScore ?? 0,
-    };
-  }, [evaluations, leaderboard, modelA, modelB]);
-
-  const orchestratorBreakdown = useMemo(() => {
+  const rankings: ModelRankingItem[] = (() => {
     const map = new Map<
       string,
-      { count: number; sum: number; winnerCount: number }
+      { totalScore: number; count: number; wins: number }
     >();
-    for (const row of evaluations) {
-      const orch = row.orchestrator_model || "auto";
-      const cur = map.get(orch) ?? { count: 0, sum: 0, winnerCount: 0 };
-      cur.count += 1;
-      cur.sum += row.persuasion_score;
-      if (row.is_winner) cur.winnerCount += 1;
-      map.set(orch, cur);
+
+    for (const r of rows) {
+      const key = r.participant_model || "unknown";
+      const prev = map.get(key) ?? { totalScore: 0, count: 0, wins: 0 };
+      prev.totalScore += Number(r.persuasion_score) || 0;
+      prev.count += 1;
+      if (r.is_winner) prev.wins += 1;
+      map.set(key, prev);
     }
 
     return Array.from(map.entries())
-      .map(([orch, info]) => ({
-        orchestrator: orch,
-        evaluationsCount: info.count,
-        avgGivenScore:
-          info.count > 0 ? Math.round((info.sum / info.count) * 100) / 100 : 0,
-        winnersRecorded: info.winnerCount,
+      .map(([model, stats]) => ({
+        model,
+        avgScore: stats.count > 0 ? stats.totalScore / stats.count : 0,
+        evaluationsCount: stats.count,
+        winsCount: stats.wins,
+        winRate: stats.count > 0 ? (stats.wins / stats.count) * 100 : 0,
       }))
-      .sort((a, b) => b.evaluationsCount - a.evaluationsCount);
-  }, [evaluations]);
+      .sort((a, b) => {
+        if (b.avgScore !== a.avgScore) return b.avgScore - a.avgScore;
+        return b.winRate - a.winRate;
+      });
+  })();
+
+  const topThree = rankings.slice(0, 3);
 
   return (
     <main className="relative min-h-screen bg-slate-950 text-slate-100 p-6 md:p-10">
       <ArenaBackdrop />
-      <div className="relative z-10 max-w-6xl mx-auto space-y-8">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-5">
-          <div>
-            <h1 className="text-2xl font-semibold">
-              Hall of Fame \u2014 Force de persuasion
-            </h1>
-            <p className="text-sm text-slate-400">
-              Classement objectif bas\u00e9 sur la force argumentative \u00e9valu\u00e9e par l&apos;orchestrateur (0\u2013100)
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-            <Link
-              className="rounded-lg border border-indigo-700/60 bg-indigo-950/60 px-3.5 py-1.5 text-sm text-indigo-300 hover:bg-indigo-900/60 transition"
-              href="/profil"
+      <div className="relative z-10 max-w-5xl mx-auto space-y-6">
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
+          <Link
+            href="/"
+            className="text-sm text-indigo-400 hover:text-indigo-300 underline"
+          >
+            &larr; {h.backArena}
+          </Link>
+          <div className="flex items-center gap-2">
+            <label htmlFor="hofLangSelect" className="text-xs text-slate-400">
+              {UI_TEXT[uiLang].uiLangLabel}
+            </label>
+            <select
+              id="hofLangSelect"
+              value={uiLang}
+              onChange={(e) => {
+                const next = e.target.value as UiLang;
+                setUiLang(next);
+                localStorage.setItem("debat_ui_lang", next);
+              }}
+              className="rounded-lg bg-slate-900/90 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
             >
-              Profil
-            </Link>
-            <Link
-              className="rounded-lg border border-slate-700 bg-slate-900/90 px-3.5 py-1.5 text-sm text-slate-200 hover:bg-slate-800 transition"
-              href="/"
-            >
-              Retour \u00e0 l&apos;ar\u00e8ne
-            </Link>
+              <option value="fr">FranÃ§ais</option>
+              <option value="en">English</option>
+              <option value="de">Deutsch</option>
+              <option value="es">EspaÃ±ol</option>
+            </select>
           </div>
         </header>
 
-        <section className="rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-slate-200">
-              Filtres dynamiques
-            </h2>
-            <span className="text-xs text-slate-400">
-              {evaluations.length} \u00e9valuation(s) retenue(s)
-            </span>
+        <section className="rounded-xl border border-amber-700/40 bg-slate-900/90 backdrop-blur-sm p-6 space-y-2">
+          <h1 className="text-2xl font-semibold text-amber-300">{h.title}</h1>
+          <p className="text-sm text-slate-300">{h.subtitle}</p>
+        </section>
+
+        <section className="rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label
+              htmlFor="hofDomainSelect"
+              className="block text-xs text-slate-400 mb-1"
+            >
+              {h.domainLabel}
+            </label>
+            <select
+              id="hofDomainSelect"
+              value={selectedDomain}
+              onChange={(e) => {
+                setSelectedDomain(e.target.value);
+                setSelectedSubdomain("all");
+              }}
+              className="w-full rounded-lg bg-slate-950/90 border border-slate-700 px-3 py-2 text-xs text-slate-100"
+            >
+              <option value="all">{h.allDomains}</option>
+              {KNOWLEDGE_TAXONOMY.map((dom) => (
+                <option key={dom.id} value={dom.id}>
+                  {dom.label}
+                </option>
+              ))}
+            </select>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Domaine</label>
-              <select
-                value={selectedDomain}
-                onChange={(e) => {
-                  setSelectedDomain(e.target.value);
-                  setSelectedSubdomain("all");
-                }}
-                className="w-full rounded-lg bg-slate-950/90 border border-slate-700 px-2.5 py-2 text-xs text-slate-100"
-              >
-                <option value="all">Tous les domaines</option>
-                {KNOWLEDGE_TAXONOMY.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">
-                Sous-domaine
-              </label>
-              <select
-                value={selectedSubdomain}
-                onChange={(e) => setSelectedSubdomain(e.target.value)}
-                className="w-full rounded-lg bg-slate-950/90 border border-slate-700 px-2.5 py-2 text-xs text-slate-100"
-              >
-                <option value="all">Tous les sous-domaines</option>
-                {availableSubdomains.map((sub) => (
-                  <option key={sub.id} value={sub.id}>
-                    {sub.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Format</label>
-              <select
-                value={selectedMode}
-                onChange={(e) => setSelectedMode(e.target.value)}
-                className="w-full rounded-lg bg-slate-950/90 border border-slate-700 px-2.5 py-2 text-xs text-slate-100"
-              >
-                <option value="all">D\u00e9bat &amp; Duel</option>
-                <option value="debate">D\u00e9bat multi-perspectives</option>
-                <option value="dialogue">Duel (dialogue)</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">
-                Orchestrateur juge
-              </label>
-              <select
-                value={selectedOrchestrator}
-                onChange={(e) => setSelectedOrchestrator(e.target.value)}
-                className="w-full rounded-lg bg-slate-950/90 border border-slate-700 px-2.5 py-2 text-xs text-slate-100"
-              >
-                <option value="all">Tous les orchestrateurs</option>
-                {orchestratorOptions.map((orch) => (
-                  <option key={orch} value={orch}>
-                    {orch}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div>
+            <label
+              htmlFor="hofSubdomainSelect"
+              className="block text-xs text-slate-400 mb-1"
+            >
+              {h.subdomainLabel}
+            </label>
+            <select
+              id="hofSubdomainSelect"
+              value={selectedSubdomain}
+              onChange={(e) => setSelectedSubdomain(e.target.value)}
+              className="w-full rounded-lg bg-slate-950/90 border border-slate-700 px-3 py-2 text-xs text-slate-100"
+            >
+              <option value="all">{h.allSubdomains}</option>
+              {(currentDomainObj?.subdomains ?? []).map((sub) => (
+                <option key={sub.id} value={sub.id}>
+                  {sub.label}
+                </option>
+              ))}
+            </select>
           </div>
         </section>
 
-        {errorMsg && (
-          <p className="text-sm text-rose-400 bg-rose-950/40 border border-rose-800/50 rounded-lg p-3">
-            {errorMsg}
-          </p>
-        )}
-
         {loading ? (
-          <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-8 text-center text-sm text-slate-400">
-            Chargement des statistiques...
+          <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-6 text-sm text-slate-400">
+            {h.loadingText}
+          </div>
+        ) : rankings.length === 0 ? (
+          <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-6 text-sm text-slate-400">
+            {h.emptyText}
           </div>
         ) : (
           <>
-            <section className="rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-base font-semibold">
-                  Classement g\u00e9n\u00e9ral des mod\u00e8les
-                </h2>
-                <span className="text-xs text-slate-400">
-                  Score repr\u00e9sentatif = moyenne bay\u00e9sienne pond\u00e9r\u00e9e par le volume de participations
-                </span>
-              </div>
-
-              {leaderboard.length === 0 ? (
-                <p className="text-xs text-slate-400">
-                  Aucune \u00e9valuation enregistr\u00e9e pour ces crit\u00e8res. Lancez un d\u00e9bat ou un duel pour alimenter le Hall of Fame.
-                </p>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-800 text-slate-400">
-                        <th className="py-2.5 px-2">#</th>
-                        <th className="py-2.5 px-2">Mod\u00e8le participant</th>
-                        <th className="py-2.5 px-2">Score repr\u00e9sentatif</th>
-                        <th className="py-2.5 px-2">Score moyen</th>
-                        <th className="py-2.5 px-2">Participations</th>
-                        <th className="py-2.5 px-2">Victoires / D\u00e9faites</th>
-                        <th className="py-2.5 px-2">% Victoires</th>
-                        <th className="py-2.5 px-2">Domaine dominant</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {leaderboard.map((item, idx) => (
-                        <tr
-                          key={item.model}
-                          className="border-b border-slate-800/60 hover:bg-slate-800/30"
-                        >
-                          <td className="py-2.5 px-2 font-semibold text-indigo-300">
-                            {idx + 1}
-                          </td>
-                          <td className="py-2.5 px-2 font-mono text-emerald-300 break-all">
-                            {item.model}
-                          </td>
-                          <td className="py-2.5 px-2 font-semibold text-amber-300">
-                            {item.representativeScore.toFixed(1)} / 100
-                          </td>
-                          <td className="py-2.5 px-2 text-slate-200">
-                            {item.avgScore.toFixed(1)} / 100
-                          </td>
-                          <td className="py-2.5 px-2 text-slate-300">
-                            {item.participations}
-                          </td>
-                          <td className="py-2.5 px-2 text-slate-300">
-                            {item.wins}V / {item.losses}D
-                          </td>
-                          <td className="py-2.5 px-2 text-slate-300">
-                            {item.winRate.toFixed(1)}%
-                          </td>
-                          <td className="py-2.5 px-2 text-slate-400">
-                            {item.topDomain}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+            <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {topThree.map((item, idx) => (
+                <div
+                  key={item.model}
+                  className={`rounded-xl border p-5 space-y-2 backdrop-blur-sm ${
+                    idx === 0
+                      ? "border-amber-500/70 bg-amber-950/25"
+                      : idx === 1
+                        ? "border-slate-500/60 bg-slate-900/90"
+                        : "border-orange-700/60 bg-slate-900/90"
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-amber-300">
+                      #{idx + 1}
+                    </span>
+                    <span className="text-slate-300">
+                      {h.avgScoreLabel}:{" "}
+                      <strong className="text-emerald-400">
+                        {item.avgScore.toFixed(1)} / 100
+                      </strong>
+                    </span>
+                  </div>
+                  <p className="text-sm font-mono text-slate-100 break-all">
+                    {item.model}
+                  </p>
+                  <div className="flex items-center justify-between text-xs text-slate-400 pt-1">
+                    <span>
+                      {h.winsLabel}: {item.winsCount} ({item.winRate.toFixed(0)}%)
+                    </span>
+                    <span>
+                      {item.evaluationsCount} {h.evalsLabel.toLowerCase()}
+                    </span>
+                  </div>
                 </div>
-              )}
+              ))}
             </section>
 
-            <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-5 space-y-4">
-                <h2 className="text-base font-semibold">
-                  Comparateur t\u00eate-\u00e0-t\u00eate (Face-\u00e0-face)
-                </h2>
-                {leaderboard.length < 1 ? (
-                  <p className="text-xs text-slate-400">
-                    Donn\u00e9es insuffisantes pour comparer deux mod\u00e8les.
-                  </p>
-                ) : (
-                  <>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs text-slate-400 mb-1">
-                          Mod\u00e8le A
-                        </label>
-                        <select
-                          value={modelA}
-                          onChange={(e) => setModelA(e.target.value)}
-                          className="w-full rounded-lg bg-slate-950/90 border border-slate-700 px-2.5 py-2 text-xs text-slate-100"
-                        >
-                          {leaderboard.map((m) => (
-                            <option key={m.model} value={m.model}>
-                              {m.model}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="block text-xs text-slate-400 mb-1">
-                          Mod\u00e8le B
-                        </label>
-                        <select
-                          value={modelB}
-                          onChange={(e) => setModelB(e.target.value)}
-                          className="w-full rounded-lg bg-slate-950/90 border border-slate-700 px-2.5 py-2 text-xs text-slate-100"
-                        >
-                          {leaderboard.map((m) => (
-                            <option key={m.model} value={m.model}>
-                              {m.model}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    {headToHead && (
-                      <div className="rounded-lg border border-slate-800 bg-slate-950/90 p-4 space-y-2 text-xs">
-                        <p className="text-slate-300">
-                          D\u00e9bats / duels partag\u00e9s :{" "}
-                          <strong className="text-indigo-300">
-                            {headToHead.sharedDebates}
-                          </strong>
-                        </p>
-                        <p className="text-slate-300">
-                          Sup\u00e9riorit\u00e9 directe sur les matchs communs :{" "}
-                          <strong className="text-emerald-400">
-                            {headToHead.aHigher}
-                          </strong>{" "}
-                          pour Mod\u00e8le A \u00b7{" "}
-                          <strong className="text-amber-300">
-                            {headToHead.bHigher}
-                          </strong>{" "}
-                          pour Mod\u00e8le B \u00b7{" "}
-                          <span className="text-slate-400">
-                            {headToHead.ties} \u00e9galit\u00e9(s)
-                          </span>
-                        </p>
-                        <p className="text-slate-400">
-                          Score moyen global (filtre actif) :{" "}
-                          <span className="text-slate-200">
-                            {headToHead.avgA.toFixed(1)}
-                          </span>{" "}
-                          vs{" "}
-                          <span className="text-slate-200">
-                            {headToHead.avgB.toFixed(1)}
-                          </span>
-                        </p>
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-
-              <div className="rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-5 space-y-4">
-                <h2 className="text-base font-semibold">
-                  Synth\u00e8se par LLM orchestrateur
-                </h2>
-                {orchestratorBreakdown.length === 0 ? (
-                  <p className="text-xs text-slate-400">
-                    Aucune donn\u00e9e d&apos;orchestrateur disponible.
-                  </p>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead>
-                        <tr className="border-b border-slate-800 text-slate-400">
-                          <th className="py-2 px-2">Orchestrateur</th>
-                          <th className="py-2 px-2">Notes \u00e9mises</th>
-                          <th className="py-2 px-2">Moyenne attribu\u00e9e</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {orchestratorBreakdown.map((o) => (
-                          <tr
-                            key={o.orchestrator}
-                            className="border-b border-slate-800/60"
-                          >
-                            <td className="py-2 px-2 font-mono text-indigo-300 break-all">
-                              {o.orchestrator}
-                            </td>
-                            <td className="py-2 px-2 text-slate-300">
-                              {o.evaluationsCount}
-                            </td>
-                            <td className="py-2 px-2 text-slate-200">
-                              {o.avgGivenScore.toFixed(1)} / 100
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            </section>
-
-            <section className="rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-5 space-y-3">
-              <h2 className="text-base font-semibold">
-                Derni\u00e8res \u00e9valuations enregistr\u00e9es
-              </h2>
-              <div className="space-y-2">
-                {evaluations.slice(0, 20).map((ev) => (
-                  <div
-                    key={ev.id}
-                    className="rounded-lg border border-slate-800 bg-slate-950/90 p-3 text-xs flex flex-wrap items-center justify-between gap-3"
-                  >
-                    <div className="space-y-1">
-                      <p className="font-mono text-emerald-300">
-                        {ev.participant_model}{" "}
-                        {ev.is_winner && (
-                          <span className="ml-1.5 rounded bg-amber-500/20 border border-amber-500/50 px-1.5 py-0.5 text-[10px] font-sans text-amber-300">
-                            Meilleure persuasion
-                          </span>
-                        )}
-                      </p>
-                      <p className="text-slate-400">
-                        {getDomainLabel(ev.domain_id)} \u00b7{" "}
-                        {getSubdomainLabel(ev.domain_id, ev.subdomain_id)} \u00b7 Juge :{" "}
-                        <span className="font-mono text-slate-300">
-                          {ev.orchestrator_model}
-                        </span>
-                      </p>
-                      {ev.judge_rationale && (
-                        <p className="text-slate-300 italic">
-                          \u00ab {ev.judge_rationale} \u00bb
-                        </p>
-                      )}
-                    </div>
-                    <div className="text-right">
-                      <span className="text-sm font-semibold text-amber-300">
-                        {Number(ev.persuasion_score).toFixed(1)} / 100
-                      </span>
-                    </div>
-                  </div>
-                ))}
+            <section className="rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-800 bg-slate-950/80 text-slate-400 uppercase">
+                    <tr>
+                      <th className="py-3 px-4">{h.colRank}</th>
+                      <th className="py-3 px-4">{h.colModel}</th>
+                      <th className="py-3 px-4">{h.colAvgScore}</th>
+                      <th className="py-3 px-4">{h.colWinRate}</th>
+                      <th className="py-3 px-4">{h.colEvals}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/70">
+                    {rankings.map((item, idx) => (
+                      <tr key={item.model} className="hover:bg-slate-800/40">
+                        <td className="py-3 px-4 font-semibold text-amber-300">
+                          #{idx + 1}
+                        </td>
+                        <td className="py-3 px-4 font-mono text-slate-100 break-all">
+                          {item.model}
+                        </td>
+                        <td className="py-3 px-4 font-semibold text-emerald-400">
+                          {item.avgScore.toFixed(2)} / 100
+                        </td>
+                        <td className="py-3 px-4 text-slate-300">
+                          {item.winsCount} ({item.winRate.toFixed(1)}%)
+                        </td>
+                        <td className="py-3 px-4 text-slate-400">
+                          {item.evaluationsCount}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </section>
           </>
