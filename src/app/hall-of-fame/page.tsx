@@ -51,30 +51,30 @@ const HOF_LABELS: Record<
   }
 > = {
   fr: {
-    backArena: "Retour Ã  l'arÃ¨ne",
-    title: "Hall of Fame â€” Force de persuasion par domaine",
+    backArena: "Retour à l'arène",
+    title: "Hall of Fame — Force de persuasion par domaine",
     subtitle:
-      "Classement des modÃ¨les d'IA Ã©valuÃ©s uniquement sur leur force argumentative et de persuasion, indÃ©pendamment de leurs opinions.",
+      "Classement des modèles d'IA évalués uniquement sur leur force argumentative et de persuasion, indépendamment de leurs opinions.",
     domainLabel: "Domaine",
     allDomains: "Tous les domaines",
     subdomainLabel: "Sous-domaine",
     allSubdomains: "Tous les sous-domaines",
     loadingText: "Chargement du classement...",
     emptyText:
-      "Aucune Ã©valuation enregistrÃ©e pour ce filtre. Lancez un dÃ©bat ou un duel sur l'arÃ¨ne pour alimenter le Hall of Fame.",
+      "Aucune évaluation enregistrée pour ce filtre. Lancez un débat ou un duel sur l'arène pour alimenter le Hall of Fame.",
     avgScoreLabel: "Score moyen",
-    evalsLabel: "Ã‰valuations",
+    evalsLabel: "Évaluations",
     winsLabel: "Victoires",
     winRateLabel: "Taux de victoire",
     colRank: "Rang",
-    colModel: "ModÃ¨le IA",
+    colModel: "Modèle IA",
     colAvgScore: "Score moyen",
     colWinRate: "Taux de victoire",
-    colEvals: "Ã‰valuations",
+    colEvals: "Évaluations",
   },
   en: {
     backArena: "Back to arena",
-    title: "Hall of Fame â€” Persuasion strength by domain",
+    title: "Hall of Fame — Persuasion strength by domain",
     subtitle:
       "Ranking of AI models evaluated strictly on argumentative and persuasive strength, regardless of their stances.",
     domainLabel: "Domain",
@@ -95,17 +95,17 @@ const HOF_LABELS: Record<
     colEvals: "Evaluations",
   },
   de: {
-    backArena: "ZurÃ¼ck zur Arena",
-    title: "Hall of Fame â€” Ãœberzeugungskraft nach Bereich",
+    backArena: "Zurück zur Arena",
+    title: "Hall of Fame — Überzeugungskraft nach Bereich",
     subtitle:
-      "Rangliste der KI-Modelle, bewertet allein nach argumentativer StÃ¤rke und Ãœberzeugungskraft, unabhÃ¤ngig von Standpunkten.",
+      "Rangliste der KI-Modelle, bewertet allein nach argumentativer Stärke und Überzeugungskraft, unabhängig von Standpunkten.",
     domainLabel: "Bereich",
     allDomains: "Alle Bereiche",
     subdomainLabel: "Teilbereich",
     allSubdomains: "Alle Teilbereiche",
     loadingText: "Lade Rangliste...",
     emptyText:
-      "FÃ¼r diesen Filter liegen noch keine Bewertungen vor. Starten Sie eine Debatte oder ein Duell in der Arena.",
+      "Für diesen Filter liegen noch keine Bewertungen vor. Starten Sie eine Debatte oder ein Duell in der Arena.",
     avgScoreLabel: "Durchschnitt",
     evalsLabel: "Bewertungen",
     winsLabel: "Siege",
@@ -118,17 +118,17 @@ const HOF_LABELS: Record<
   },
   es: {
     backArena: "Volver a la arena",
-    title: "Hall of Fame â€” Fuerza de persuasiÃ³n por dominio",
+    title: "Hall of Fame — Fuerza de persuasión por dominio",
     subtitle:
-      "ClasificaciÃ³n de modelos de IA evaluados Ãºnicamente por su fuerza argumentativa y de persuasiÃ³n, sin importar sus posturas.",
+      "Clasificación de modelos de IA evaluados únicamente por su fuerza argumentativa y de persuasión, sin importar sus posturas.",
     domainLabel: "Dominio",
     allDomains: "Todos los dominios",
     subdomainLabel: "Subdominio",
     allSubdomains: "Todos los subdominios",
-    loadingText: "Cargando clasificaciÃ³n...",
+    loadingText: "Cargando clasificación...",
     emptyText:
-      "AÃºn no hay evaluaciones para este filtro. Lanza un debate o un duelo en la arena para llenar el Hall of Fame.",
-    avgScoreLabel: "PuntuaciÃ³n media",
+      "Aún no hay evaluaciones para este filtro. Lanza un debate o un duelo en la arena para llenar el Hall of Fame.",
+    avgScoreLabel: "Puntuación media",
     evalsLabel: "Evaluaciones",
     winsLabel: "Victorias",
     winRateLabel: "Tasa de victoria",
@@ -246,10 +246,10 @@ export default function HallOfFamePage() {
               }}
               className="rounded-lg bg-slate-900/90 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
             >
-              <option value="fr">FranÃ§ais</option>
+              <option value="fr">Français</option>
               <option value="en">English</option>
               <option value="de">Deutsch</option>
-              <option value="es">EspaÃ±ol</option>
+              <option value="es">Español</option>
             </select>
           </div>
         </header>

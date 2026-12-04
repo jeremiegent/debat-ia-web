@@ -13,64 +13,64 @@ export interface DomainNode {
 export const KNOWLEDGE_TAXONOMY: DomainNode[] = [
   {
     id: "philosophy-ethics",
-    label: "Philosophie & Ã‰thique",
+    label: "Philosophie & Éthique",
     subdomains: [
       {
         id: "epistemology-knowledge",
-        label: "Ã‰pistÃ©mologie & Connaissance",
-        keywords: ["connaissance", "vÃ©ritÃ©", "preuve", "croyance", "science", "savoir", "Ã©pistÃ©mologie"],
+        label: "Épistémologie & Connaissance",
+        keywords: ["connaissance", "vérité", "preuve", "croyance", "science", "savoir", "épistémologie"],
       },
       {
         id: "consciousness-mind",
         label: "Conscience & Esprit",
-        keywords: ["conscience", "esprit", "qualia", "libre arbitre", "subjectivitÃ©", "mental", "cogito"],
+        keywords: ["conscience", "esprit", "qualia", "libre arbitre", "subjectivité", "mental", "cogito"],
       },
       {
         id: "applied-normative-ethics",
-        label: "Ã‰thique appliquÃ©e & Normative",
-        keywords: ["Ã©thique", "morale", "justice", "devoir", "droit", "utilitarisme", "dÃ©ontologie", "responsabilitÃ©"],
+        label: "Éthique appliquée & Normative",
+        keywords: ["éthique", "morale", "justice", "devoir", "droit", "utilitarisme", "déontologie", "responsabilité"],
       },
     ],
   },
   {
     id: "politics-geopolitics-society",
-    label: "Politique, GÃ©opolitique & SociÃ©tÃ©",
+    label: "Politique, Géopolitique & Société",
     subdomains: [
       {
         id: "governance-democracy-institutions",
-        label: "Gouvernance, DÃ©mocratie & Institutions",
-        keywords: ["dÃ©mocratie", "gouvernance", "institution", "Ã©tat", "loi", "citoyen", "vote", "rÃ©publique"],
+        label: "Gouvernance, Démocratie & Institutions",
+        keywords: ["démocratie", "gouvernance", "institution", "état", "loi", "citoyen", "vote", "république"],
       },
       {
         id: "geopolitics-international-order",
-        label: "GÃ©opolitique & Ordre international",
-        keywords: ["gÃ©opolitique", "souverainetÃ©", "guerre", "paix", "diplomatie", "frontiÃ¨re", "alliance", "puissance"],
+        label: "Géopolitique & Ordre international",
+        keywords: ["géopolitique", "souveraineté", "guerre", "paix", "diplomatie", "frontière", "alliance", "puissance"],
       },
       {
         id: "social-dynamics-inequality",
-        label: "Dynamiques sociales & InÃ©galitÃ©s",
-        keywords: ["sociÃ©tÃ©", "inÃ©galitÃ©", "classe", "Ã©ducation", "santÃ©", "migration", "intÃ©gration", "solidaritÃ©"],
+        label: "Dynamiques sociales & Inégalités",
+        keywords: ["société", "inégalité", "classe", "éducation", "santé", "migration", "intégration", "solidarité"],
       },
     ],
   },
   {
     id: "exact-sciences-mathematics",
-    label: "Sciences exactes & MathÃ©matiques",
+    label: "Sciences exactes & Mathématiques",
     subdomains: [
       {
         id: "foundations-logic-mathematics",
-        label: "Fondements, Logique & MathÃ©matiques",
-        keywords: ["mathÃ©matique", "logique", "axiome", "thÃ©orÃ¨me", "nombre", "algÃ¨bre", "gÃ©omÃ©trie", "infini"],
+        label: "Fondements, Logique & Mathématiques",
+        keywords: ["mathématique", "logique", "axiome", "théorème", "nombre", "algèbre", "géométrie", "infini"],
       },
       {
         id: "physics-cosmology-matter",
-        label: "Physique, Cosmologie & MatiÃ¨re",
-        keywords: ["physique", "quantique", "relativitÃ©", "univers", "cosmologie", "Ã©nergie", "particule", "temps"],
+        label: "Physique, Cosmologie & Matière",
+        keywords: ["physique", "quantique", "relativité", "univers", "cosmologie", "énergie", "particule", "temps"],
       },
       {
         id: "biology-evolution-complex-systems",
-        label: "Biologie, Ã‰volution & SystÃ¨mes complexes",
-        keywords: ["biologie", "Ã©volution", "gÃ¨ne", "Ã©cologie", "climat", "systÃ¨me", "Ã©mergence", "vivant"],
+        label: "Biologie, Évolution & Systèmes complexes",
+        keywords: ["biologie", "évolution", "gène", "écologie", "climat", "système", "émergence", "vivant"],
       },
     ],
   },
@@ -80,18 +80,18 @@ export const KNOWLEDGE_TAXONOMY: DomainNode[] = [
     subdomains: [
       {
         id: "ai-alignment-autonomous-systems",
-        label: "IA, Alignement & SystÃ¨mes autonomes",
-        keywords: ["intelligence artificielle", "ia", "algorithme", "alignement", "modÃ¨le", "robot", "autonomie"],
+        label: "IA, Alignement & Systèmes autonomes",
+        keywords: ["intelligence artificielle", "ia", "algorithme", "alignement", "modèle", "robot", "autonomie"],
       },
       {
         id: "future-of-work-economy",
-        label: "Futur du travail & Ã‰conomie",
-        keywords: ["travail", "emploi", "Ã©conomie", "productivitÃ©", "marchÃ©", "automatisation", "salaire", "entreprise"],
+        label: "Futur du travail & Économie",
+        keywords: ["travail", "emploi", "économie", "productivité", "marché", "automatisation", "salaire", "entreprise"],
       },
       {
         id: "digital-sovereignty-privacy",
-        label: "SouverainetÃ© numÃ©rique & Vie privÃ©e",
-        keywords: ["donnÃ©es", "vie privÃ©e", "cybersÃ©curitÃ©", "plateforme", "surveillance", "numÃ©rique", "cloud"],
+        label: "Souveraineté numérique & Vie privée",
+        keywords: ["données", "vie privée", "cybersécurité", "plateforme", "surveillance", "numérique", "cloud"],
       },
     ],
   },
@@ -101,18 +101,18 @@ export const KNOWLEDGE_TAXONOMY: DomainNode[] = [
     subdomains: [
       {
         id: "history-memory-civilizations",
-        label: "Histoire, MÃ©moire & Civilisations",
-        keywords: ["histoire", "mÃ©moire", "civilisation", "empire", "archive", "hÃ©ritage", "rÃ©volution"],
+        label: "Histoire, Mémoire & Civilisations",
+        keywords: ["histoire", "mémoire", "civilisation", "empire", "archive", "héritage", "révolution"],
       },
       {
         id: "religions-sacred-traditions",
-        label: "Religions, SacrÃ© & Traditions",
-        keywords: ["religion", "foi", "sacrÃ©", "thÃ©ologie", "spiritualitÃ©", "rite", "laÃ¯citÃ©", "mythe"],
+        label: "Religions, Sacré & Traditions",
+        keywords: ["religion", "foi", "sacré", "théologie", "spiritualité", "rite", "laïcité", "mythe"],
       },
       {
         id: "arts-aesthetics-languages",
-        label: "Arts, EsthÃ©tique & Langages",
-        keywords: ["art", "esthÃ©tique", "beautÃ©", "littÃ©rature", "langue", "langage", "crÃ©ation", "musique"],
+        label: "Arts, Esthétique & Langages",
+        keywords: ["art", "esthétique", "beauté", "littérature", "langue", "langage", "création", "musique"],
       },
     ],
   },
@@ -123,16 +123,16 @@ export function normalizeDomainId(raw?: string | null): string {
   const clean = raw.trim().toLowerCase();
   const exact = KNOWLEDGE_TAXONOMY.find((d) => d.id === clean);
   if (exact) return exact.id;
-  if (clean.includes("philo") || clean.includes("Ã©thiq") || clean.includes("ethiq")) {
+  if (clean.includes("philo") || clean.includes("éthiq") || clean.includes("ethiq")) {
     return "philosophy-ethics";
   }
-  if (clean.includes("polit") || clean.includes("gÃ©opol") || clean.includes("geopol") || clean.includes("sociÃ©t") || clean.includes("societ")) {
+  if (clean.includes("polit") || clean.includes("géopol") || clean.includes("geopol") || clean.includes("sociét") || clean.includes("societ")) {
     return "politics-geopolitics-society";
   }
   if (clean.includes("scienc") || clean.includes("math") || clean.includes("physiq") || clean.includes("biolog")) {
     return "exact-sciences-mathematics";
   }
-  if (clean.includes("techno") || clean.includes("travail") || clean.includes("ia") || clean.includes("numÃ©ri") || clean.includes("numeri")) {
+  if (clean.includes("techno") || clean.includes("travail") || clean.includes("ia") || clean.includes("numéri") || clean.includes("numeri")) {
     return "technology-future-of-work";
   }
   if (clean.includes("cultur") || clean.includes("histoir") || clean.includes("relig") || clean.includes("art")) {
@@ -156,7 +156,7 @@ export function normalizeSubdomainId(domainId: string, raw?: string | null): str
 
 export function getDomainLabel(domainId?: string | null): string {
   const norm = normalizeDomainId(domainId);
-  return KNOWLEDGE_TAXONOMY.find((d) => d.id === norm)?.label ?? "Philosophie & Ã‰thique";
+  return KNOWLEDGE_TAXONOMY.find((d) => d.id === norm)?.label ?? "Philosophie & Éthique";
 }
 
 export function getSubdomainLabel(domainId?: string | null, subdomainId?: string | null): string {

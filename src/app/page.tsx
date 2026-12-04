@@ -75,11 +75,11 @@ interface EvaluationResultItem {
 
 const SURPRISE_TOPICS_BY_LANG: Record<UiLang, string[]> = {
   fr: [
-    "L'intelligence artificielle gÃ©nÃ©rale peut-elle possÃ©der une conscience phÃ©nomÃ©nale ou seulement simuler ses comportements ?",
-    "Faut-il instaurer une taxe sur l'Ã©nergie consommÃ©e par les grands centres de donnÃ©es d'IA ?",
-    "La dÃ©mocratie reprÃ©sentative est-elle mieux servie par le tirage au sort citoyen ou par l'Ã©lection classique ?",
-    "Les mathÃ©matiques sont-elles dÃ©couvertes dans une rÃ©alitÃ© objective ou inventÃ©es par l'esprit humain ?",
-    "La prÃ©servation du patrimoine culturel doit-elle primer sur l'adaptation urbaine face au changement climatique ?",
+    "L'intelligence artificielle générale peut-elle posséder une conscience phénoménale ou seulement simuler ses comportements ?",
+    "Faut-il instaurer une taxe sur l'énergie consommée par les grands centres de données d'IA ?",
+    "La démocratie représentative est-elle mieux servie par le tirage au sort citoyen ou par l'élection classique ?",
+    "Les mathématiques sont-elles découvertes dans une réalité objective ou inventées par l'esprit humain ?",
+    "La préservation du patrimoine culturel doit-elle primer sur l'adaptation urbaine face au changement climatique ?",
   ],
   en: [
     "Can artificial general intelligence possess genuine phenomenal consciousness, or only simulate its behavioral markers?",
@@ -89,18 +89,18 @@ const SURPRISE_TOPICS_BY_LANG: Record<UiLang, string[]> = {
     "Should cultural heritage preservation take priority over urban adaptation to climate change?",
   ],
   de: [
-    "Kann kÃ¼nstliche allgemeine Intelligenz echtes phÃ¤nomenales Bewusstsein besitzen oder nur dessen Verhalten simulieren?",
-    "Sollte eine gezielte Energieabgabe auf groÃŸe KI-Rechenzentren erhoben werden?",
-    "Dient die reprÃ¤sentative Demokratie besser dem Losverfahren (BÃ¼rgerrÃ¤ten) oder klassischen Wahlen?",
-    "Werden mathematische Strukturen in einer objektiven RealitÃ¤t entdeckt oder vom menschlichen Geist erfunden?",
+    "Kann künstliche allgemeine Intelligenz echtes phänomenales Bewusstsein besitzen oder nur dessen Verhalten simulieren?",
+    "Sollte eine gezielte Energieabgabe auf große KI-Rechenzentren erhoben werden?",
+    "Dient die repräsentative Demokratie besser dem Losverfahren (Bürgerräten) oder klassischen Wahlen?",
+    "Werden mathematische Strukturen in einer objektiven Realität entdeckt oder vom menschlichen Geist erfunden?",
     "Sollte der Schutz des kulturellen Erbes Vorrang vor der baulichen Anpassung an den Klimawandel haben?",
   ],
   es: [
-    "Â¿Puede la inteligencia artificial general poseer conciencia fenomÃ©nica real o solo simular sus conductas?",
-    "Â¿DeberÃ­a aplicarse un gravamen energÃ©tico especÃ­fico a los grandes centros de datos de IA?",
-    "Â¿La democracia representativa funciona mejor mediante sorteo ciudadano o mediante elecciones tradicionales?",
-    "Â¿Las estructuras matemÃ¡ticas se descubren en un plano objetivo o se inventan en la mente humana?",
-    "Â¿Debe primar la preservaciÃ³n del patrimonio cultural sobre la adaptaciÃ³n urbana al cambio climÃ¡tico?",
+    "¿Puede la inteligencia artificial general poseer conciencia fenoménica real o solo simular sus conductas?",
+    "¿Debería aplicarse un gravamen energético específico a los grandes centros de datos de IA?",
+    "¿La democracia representativa funciona mejor mediante sorteo ciudadano o mediante elecciones tradicionales?",
+    "¿Las estructuras matemáticas se descubren en un plano objetivo o se inventan en la mente humana?",
+    "¿Debe primar la preservación del patrimonio cultural sobre la adaptación urbana al cambio climático?",
   ],
 };
 
@@ -130,21 +130,21 @@ const EXTRA_LABELS: Record<
   fr: {
     surpriseBtn: "Surprends-moi !",
     autoClassTitle: "Classification automatique par l'orchestrateur :",
-    autoClassHint: "DÃ©terminÃ©e Ã  partir de votre sujet au lancement",
-    taxonomyRefLabel: "RÃ©fÃ©rentiel",
+    autoClassHint: "Déterminée à partir de votre sujet au lancement",
+    taxonomyRefLabel: "Référentiel",
     orchestratorLabel: "Orchestrateur",
     orchModeAuto: "Automatique (dynamique)",
     orchModeManual: "Choix manuel du LLM orchestrateur",
-    orchModelLabel: "ModÃ¨le orchestrateur",
-    refreshModelsBtn: "Actualiser modÃ¨les",
+    orchModelLabel: "Modèle orchestrateur",
+    refreshModelsBtn: "Actualiser modèles",
     refreshingModelsBtn: "Actualisation...",
     engineNoticeTitle: "Notification moteur / quota",
-    persuasionTitle: "Ã‰valuation de force de persuasion (Duel)",
+    persuasionTitle: "Évaluation de force de persuasion (Duel)",
     bestPersuasion: "Meilleure force de persuasion",
     persuasionScoreLabel: "Force de persuasion",
     winnerBadge: "Vainqueur",
     classifyingProgress: "Classification par l'orchestrateur...",
-    framingProgress: "1 â€” Cadrage...",
+    framingProgress: "1 — Cadrage...",
     scoringProgress: "& notation...",
   },
   en: {
@@ -164,11 +164,11 @@ const EXTRA_LABELS: Record<
     persuasionScoreLabel: "Persuasion score",
     winnerBadge: "Winner",
     classifyingProgress: "Classifying with orchestrator...",
-    framingProgress: "1 â€” Framing...",
+    framingProgress: "1 — Framing...",
     scoringProgress: "& scoring...",
   },
   de: {
-    surpriseBtn: "Ãœberrasch mich!",
+    surpriseBtn: "Überrasch mich!",
     autoClassTitle: "Automatische Klassifizierung durch den Orchestrator:",
     autoClassHint: "Wird beim Start aus Ihrem Thema bestimmt",
     taxonomyRefLabel: "Referenzrahmen",
@@ -179,33 +179,33 @@ const EXTRA_LABELS: Record<
     refreshModelsBtn: "Modelle aktualisieren",
     refreshingModelsBtn: "Aktualisiere...",
     engineNoticeTitle: "Engine- / Kontingent-Hinweis",
-    persuasionTitle: "Bewertung der Ãœberzeugungskraft (Duell)",
-    bestPersuasion: "StÃ¤rkste Ãœberzeugungskraft",
-    persuasionScoreLabel: "Ãœberzeugungskraft",
+    persuasionTitle: "Bewertung der Überzeugungskraft (Duell)",
+    bestPersuasion: "Stärkste Überzeugungskraft",
+    persuasionScoreLabel: "Überzeugungskraft",
     winnerBadge: "Sieger",
     classifyingProgress: "Klassifizierung durch Orchestrator...",
-    framingProgress: "1 â€” Rahmung...",
+    framingProgress: "1 — Rahmung...",
     scoringProgress: "& Bewertung...",
   },
   es: {
-    surpriseBtn: "Â¡SorprÃ©ndeme!",
-    autoClassTitle: "ClasificaciÃ³n automÃ¡tica por el orquestador:",
+    surpriseBtn: "¡Sorpréndeme!",
+    autoClassTitle: "Clasificación automática por el orquestador:",
     autoClassHint: "Se determina a partir de tu tema al iniciar",
     taxonomyRefLabel: "Referencia",
     orchestratorLabel: "Orquestador",
-    orchModeAuto: "AutomÃ¡tico (dinÃ¡mico)",
-    orchModeManual: "SelecciÃ³n manual del LLM orquestador",
+    orchModeAuto: "Automático (dinámico)",
+    orchModeManual: "Selección manual del LLM orquestador",
     orchModelLabel: "Modelo orquestador",
     refreshModelsBtn: "Actualizar modelos",
     refreshingModelsBtn: "Actualizando...",
     engineNoticeTitle: "Aviso de motor / cuota",
-    persuasionTitle: "EvaluaciÃ³n de fuerza de persuasiÃ³n (Duelo)",
-    bestPersuasion: "Mayor fuerza de persuasiÃ³n",
-    persuasionScoreLabel: "Fuerza de persuasiÃ³n",
+    persuasionTitle: "Evaluación de fuerza de persuasión (Duelo)",
+    bestPersuasion: "Mayor fuerza de persuasión",
+    persuasionScoreLabel: "Fuerza de persuasión",
     winnerBadge: "Ganador",
     classifyingProgress: "Clasificando con el orquestador...",
-    framingProgress: "1 â€” Planteamiento...",
-    scoringProgress: "& puntuaciÃ³n...",
+    framingProgress: "1 — Planteamiento...",
+    scoringProgress: "& puntuación...",
   },
 };
 
@@ -388,13 +388,13 @@ export default function HomePage() {
           keysJson = rawText ? JSON.parse(rawText) : {};
         } catch {
           keysJson = {
-            error: rawText || `RÃ©ponse non-JSON (HTTP ${res.status})`,
+            error: rawText || `Réponse non-JSON (HTTP ${res.status})`,
           };
         }
 
         if (!res.ok) {
           setErrorMsg(
-            `[GET /api/keys Â· HTTP ${res.status}] ${
+            `[GET /api/keys · HTTP ${res.status}] ${
               typeof keysJson.error === "string"
                 ? keysJson.error
                 : "Erreur de synchronisation du profil."
@@ -429,7 +429,7 @@ export default function HomePage() {
 
         await refreshLiveModels(accessToken, gKey, oKey);
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : "Erreur rÃ©seau";
+        const msg = err instanceof Error ? err.message : "Erreur réseau";
         setErrorMsg(`[GET /api/keys] ${msg}`);
       }
     },
@@ -659,7 +659,7 @@ export default function HomePage() {
         );
       }
     } catch {
-      setErrorMsg("Erreur rÃ©seau.");
+      setErrorMsg("Erreur réseau.");
     }
   }
 
@@ -706,7 +706,7 @@ export default function HomePage() {
         setTopic("");
       }
     } catch {
-      setErrorMsg("Erreur rÃ©seau lors de la suppression.");
+      setErrorMsg("Erreur réseau lors de la suppression.");
     }
   }
 
@@ -810,7 +810,7 @@ export default function HomePage() {
     });
     const data = await res.json();
     if (!res.ok) {
-      throw new Error(data.error || `Erreur Ã  l'Ã©tape ${step}`);
+      throw new Error(data.error || `Erreur à l'étape ${step}`);
     }
     if (data.notice) {
       setEngineNotice(data.notice);
@@ -1126,7 +1126,7 @@ export default function HomePage() {
       setParticipants((prev) => prev.map((c) => ({ ...c, loading: false })));
       const msg =
         err instanceof Error ? err.message : "Erreur pendant l'orchestration.";
-      if (msg.includes("clÃ©s Gemini et OpenRouter")) {
+      if (msg.includes("clés Gemini et OpenRouter")) {
         setErrorMsg(t.errMissingKeys);
       } else {
         setErrorMsg(msg);
@@ -1161,10 +1161,10 @@ export default function HomePage() {
         onChange={(e) => handleLangChange(e.target.value as UiLang)}
         className="rounded-lg bg-slate-900/90 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
       >
-        <option value="fr">FranÃ§ais</option>
+        <option value="fr">Français</option>
         <option value="en">English</option>
         <option value="de">Deutsch</option>
-        <option value="es">EspaÃ±ol</option>
+        <option value="es">Español</option>
       </select>
     </div>
   );
@@ -1381,12 +1381,12 @@ export default function HomePage() {
                           {(domLabel || subLabel) && (
                             <p className="text-[11px] text-indigo-300/90">
                               {domLabel}
-                              {subLabel ? ` Â· ${subLabel}` : ""}
+                              {subLabel ? ` · ${subLabel}` : ""}
                             </p>
                           )}
                           <p className="text-slate-400">
-                            {item.mode === "dialogue" ? t.modeDialogue : t.modeDebate} Â·{" "}
-                            {t.statusLabel} : {item.status} Â· {t.clickToLoad}
+                            {item.mode === "dialogue" ? t.modeDialogue : t.modeDebate} ·{" "}
+                            {t.statusLabel} : {item.status} · {t.clickToLoad}
                           </p>
                         </button>
                         <button
@@ -1397,7 +1397,7 @@ export default function HomePage() {
                           aria-label={t.deleteDebateTitle}
                           className="shrink-0 rounded px-2 py-1 text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 disabled:opacity-40 transition cursor-pointer"
                         >
-                          âœ•
+                          ✕
                         </button>
                       </li>
                     );
@@ -1452,7 +1452,7 @@ export default function HomePage() {
                   <span className="text-slate-400">{lx.autoClassTitle}</span>
                   {classifiedDomainId && classifiedSubdomainId ? (
                     <span className="font-medium text-indigo-300">
-                      {getDomainLabel(classifiedDomainId)} Â·{" "}
+                      {getDomainLabel(classifiedDomainId)} ·{" "}
                       {getSubdomainLabel(
                         classifiedDomainId,
                         classifiedSubdomainId
@@ -1466,7 +1466,7 @@ export default function HomePage() {
                 </div>
                 <p className="text-[11px] text-slate-500">
                   {lx.taxonomyRefLabel} ({KNOWLEDGE_TAXONOMY.length}) :{" "}
-                  {KNOWLEDGE_TAXONOMY.map((d) => d.label).join(" Â· ")}
+                  {KNOWLEDGE_TAXONOMY.map((d) => d.label).join(" · ")}
                 </p>
               </div>
 

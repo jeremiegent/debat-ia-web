@@ -41,7 +41,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   const safeMs = Math.min(120000, Math.max(5000, Number(ms) || 25000));
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
-      reject(new Error(`Timeout (${Math.round(safeMs / 1000)}s) â€” ${label}`));
+      reject(new Error(`Timeout (${Math.round(safeMs / 1000)}s) — ${label}`));
     }, safeMs);
     promise
       .then((val) => {
@@ -102,7 +102,7 @@ function parseJudgeEvaluations(
               rationale:
                 typeof item.rationale === "string" && item.rationale.trim()
                   ? item.rationale.trim()
-                  : "Ã‰valuation de la force argumentative par l'orchestrateur.",
+                  : "Évaluation de la force argumentative par l'orchestrateur.",
             });
           }
         }
@@ -118,7 +118,7 @@ function parseJudgeEvaluations(
       result.set(c.participantIndex, {
         score: clampScore(58 + lenBonus),
         rationale:
-          "Score estimÃ© par l'orchestrateur sur la clartÃ© et la structuration des arguments.",
+          "Score estimé par l'orchestrateur sur la clarté et la structuration des arguments.",
       });
     }
   }
@@ -302,7 +302,7 @@ export async function POST(req: Request) {
     const token = authHeader?.replace("Bearer ", "");
     if (!token) {
       return NextResponse.json(
-        { error: "Non authentifiÃ©." },
+        { error: "Non authentifié." },
         { status: 401 }
       );
     }
@@ -356,7 +356,7 @@ export async function POST(req: Request) {
 
       if (debateErr || !debate) {
         return NextResponse.json(
-          { error: "DÃ©bat introuvable ou accÃ¨s refusÃ©." },
+          { error: "Débat introuvable ou accès refusé." },
           { status: 404 }
         );
       }
@@ -377,7 +377,7 @@ export async function POST(req: Request) {
 
       if (msgErr) {
         return NextResponse.json(
-          { error: "Impossible de charger les messages du dÃ©bat." },
+          { error: "Impossible de charger les messages du débat." },
           { status: 500 }
         );
       }
@@ -441,7 +441,7 @@ export async function POST(req: Request) {
 
     if (!geminiKey || !openrouterKey) {
       return NextResponse.json(
-        { error: "Les clÃ©s Gemini et OpenRouter sont requises." },
+        { error: "Les clés Gemini et OpenRouter sont requises." },
         { status: 400 }
       );
     }
@@ -529,7 +529,7 @@ export async function POST(req: Request) {
               text: `Erreur orchestrateur choisi (${gModel}) : ${msg}`,
               modelUsed: gModel,
               tokensUsed: estimateTokens(prompt, msg),
-              notice: `L'orchestrateur sÃ©lectionnÃ© (${gModel}) a rencontrÃ© une erreur : ${msg}`,
+              notice: `L'orchestrateur sélectionné (${gModel}) a rencontré une erreur : ${msg}`,
             };
           }
         } else {
@@ -563,7 +563,7 @@ export async function POST(req: Request) {
               text: `Erreur orchestrateur choisi (${orModel}) : ${msg}`,
               modelUsed: orModel,
               tokensUsed: estimateTokens(prompt, msg),
-              notice: `L'orchestrateur sÃ©lectionnÃ© (${orModel}) a rencontrÃ© une erreur : ${msg}`,
+              notice: `L'orchestrateur sélectionné (${orModel}) a rencontré une erreur : ${msg}`,
             };
           }
         }
@@ -621,31 +621,31 @@ export async function POST(req: Request) {
             notice: geminiHitQuota
               ? "Quota/limite Gemini atteinte : bascule de l'orchestrateur sur OpenRouter (openrouter/free)."
               : geminiModels.length === 0
-                ? "Aucun modÃ¨le Gemini dÃ©tectÃ© dynamiquement : bascule de l'orchestrateur sur OpenRouter (openrouter/free)."
+                ? "Aucun modèle Gemini détecté dynamiquement : bascule de l'orchestrateur sur OpenRouter (openrouter/free)."
                 : `Gemini indisponible (${lastGeminiErr || "erreur"}) : bascule de l'orchestrateur sur OpenRouter (openrouter/free).`,
           };
         }
       } catch (err) {
         if (isRateLimitError(err)) {
           const fallbackTxt =
-            "Limite quotidienne des modÃ¨les gratuits OpenRouter atteinte (429 free-models-per-day).";
+            "Limite quotidienne des modèles gratuits OpenRouter atteinte (429 free-models-per-day).";
           return {
             text: fallbackTxt,
             modelUsed: "limite-429",
             tokensUsed: estimateTokens(prompt, fallbackTxt),
             notice:
-              "Limite quotidienne OpenRouter atteinte (429 free-models-per-day). Ajoutez 10 crÃ©dits sur https://openrouter.ai/settings/credits pour dÃ©bloquer 1000 requÃªtes/jour.",
+              "Limite quotidienne OpenRouter atteinte (429 free-models-per-day). Ajoutez 10 crédits sur https://openrouter.ai/settings/credits pour débloquer 1000 requêtes/jour.",
           };
         }
       }
 
-      const failTxt = "Aucun moteur d'orchestration n'a pu rÃ©pondre dans le dÃ©lai imparti.";
+      const failTxt = "Aucun moteur d'orchestration n'a pu répondre dans le délai imparti.";
       return {
         text: failTxt,
         modelUsed: "indisponible",
         tokensUsed: estimateTokens(prompt, failTxt),
         notice:
-          "Orchestration en Ã©chec : vÃ©rifiez vos clÃ©s/quotas ou augmentez le timeout de l'orchestrateur.",
+          "Orchestration en échec : vérifiez vos clés/quotas ou augmentez le timeout de l'orchestrateur.",
       };
     }
 
@@ -694,14 +694,14 @@ export async function POST(req: Request) {
           }
           if (manualMode) {
             const msg =
-              err instanceof Error ? err.message : "Erreur d'appel au modÃ¨le";
+              err instanceof Error ? err.message : "Erreur d'appel au modèle";
             const errText = `[${model}] ${msg}`;
             return {
               modelUsed: model,
               text: errText,
               tokensUsed: estimateTokens(`${systemPrompt}\n${userMessage}`, errText),
               notice: isRateLimitError(err)
-                ? `Limite quotidienne OpenRouter atteinte (429 free-models-per-day) pour ${model}. Ajoutez 10 crÃ©dits sur https://openrouter.ai/settings/credits pour dÃ©bloquer 1000 requÃªtes/jour.`
+                ? `Limite quotidienne OpenRouter atteinte (429 free-models-per-day) pour ${model}. Ajoutez 10 crédits sur https://openrouter.ai/settings/credits pour débloquer 1000 requêtes/jour.`
                 : undefined,
             };
           }
@@ -739,17 +739,17 @@ export async function POST(req: Request) {
         }
 
         const limTxt =
-          "Limite quotidienne des modÃ¨les gratuits OpenRouter atteinte (429 free-models-per-day).";
+          "Limite quotidienne des modèles gratuits OpenRouter atteinte (429 free-models-per-day).";
         return {
           modelUsed: preferredModel || "limite-429",
           text: limTxt,
           tokensUsed: estimateTokens(`${systemPrompt}\n${userMessage}`, limTxt),
           notice:
-            "Limite quotidienne OpenRouter atteinte (429 free-models-per-day). Ajoutez 10 crÃ©dits sur https://openrouter.ai/settings/credits pour dÃ©bloquer 1000 requÃªtes/jour.",
+            "Limite quotidienne OpenRouter atteinte (429 free-models-per-day). Ajoutez 10 crédits sur https://openrouter.ai/settings/credits pour débloquer 1000 requêtes/jour.",
         };
       }
 
-      const noReplyTxt = "Aucun modÃ¨le gratuit n'a rÃ©pondu dans le dÃ©lai imparti.";
+      const noReplyTxt = "Aucun modèle gratuit n'a répondu dans le délai imparti.";
       return {
         modelUsed: preferredModel || "indisponible",
         text: noReplyTxt,
@@ -814,7 +814,7 @@ Output ONLY valid JSON with this exact shape:
 
       if (error || !debate) {
         return NextResponse.json(
-          { error: `CrÃ©ation impossible : ${error?.message ?? "erreur inconnue"}` },
+          { error: `Création impossible : ${error?.message ?? "erreur inconnue"}` },
           { status: 500 }
         );
       }
@@ -1084,7 +1084,7 @@ ${contributions
         const scoredRows = contributions.map((c) => {
           const evalItem = parsedMap.get(c.participantIndex) ?? {
             score: 60,
-            rationale: "Ã‰valuation argumentative de l'orchestrateur.",
+            rationale: "Évaluation argumentative de l'orchestrateur.",
           };
           return {
             participantIndex: c.participantIndex,
@@ -1157,7 +1157,7 @@ ${contributions
       });
     }
 
-    return NextResponse.json({ error: "Ã‰tape inconnue." }, { status: 400 });
+    return NextResponse.json({ error: "Étape inconnue." }, { status: 400 });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Erreur interne.";
     return NextResponse.json({ error: message }, { status: 500 });
