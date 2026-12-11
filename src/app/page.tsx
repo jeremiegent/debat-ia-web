@@ -1,4 +1,5 @@
 "use client";
+
 import { FormattedLlmResponse } from "@/components/FormattedLlmResponse";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";

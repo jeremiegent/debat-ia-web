@@ -14,7 +14,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
     const token = match[0];
     if (token.startsWith("**") && token.endsWith("**") && token.length > 4) {
       parts.push(
-        <strong key={`b-${keyIdx++}`} className="font-semibold text-slate-100">
+        <strong key={`b-${keyIdx++}`} className="font-semibold text-white">
           {token.slice(2, -2)}
         </strong>
       );
@@ -28,7 +28,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
       parts.push(
         <code
           key={`c-${keyIdx++}`}
-          className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-[11px] text-emerald-300"
+          className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[11px] text-emerald-300"
         >
           {token.slice(1, -1)}
         </code>
@@ -71,7 +71,7 @@ export function FormattedLlmResponse({
     blocks.push(
       <ul
         key={`ul-${blockKey++}`}
-        className="list-disc list-inside space-y-1 my-1.5 text-slate-200"
+        className="list-disc list-inside space-y-1 my-1.5"
       >
         {bulletItems.map((item, idx) => (
           <li key={`li-${idx}`} className="leading-relaxed">
@@ -98,7 +98,7 @@ export function FormattedLlmResponse({
 
     flushBullets();
     blocks.push(
-      <p key={`p-${blockKey++}`} className="leading-relaxed my-1 text-slate-200">
+      <p key={`p-${blockKey++}`} className="leading-relaxed my-1">
         {renderInlineFormatting(trimmed)}
       </p>
     );
