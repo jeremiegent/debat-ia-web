@@ -1,3 +1,4 @@
+import { FormattedLlmResponse } from "@/components/FormattedLlmResponse";
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
