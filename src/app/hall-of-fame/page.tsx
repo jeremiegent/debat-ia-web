@@ -111,7 +111,7 @@ export default function HallOfFamePage() {
         const fallbackQuery = await supabase
           .from("debate_evaluations")
           .select(
-            "id, debate_id, orchestrator_model, participant_model, participant_label, persuasion_score, is_winner, judge_rationale, debates(topic)"
+            "id, debate_id, orchestrator_model, participant_model, participant_label, persuasion_score, is_winner, judge_rationale"
           )
           .limit(200);
         data = fallbackQuery.data as typeof data;
@@ -258,8 +258,7 @@ export default function HallOfFamePage() {
         <div className="relative z-10 max-w-md w-full rounded-xl border border-slate-800 bg-slate-900/90 p-6 space-y-4 text-center">
           <h1 className="text-xl font-semibold">Hall of Fame â€” AI Arena</h1>
           <p className="text-sm text-slate-400">
-            Veuillez vous connecter sur la page d&apos;accueil pour consulter le
-            classement.
+            Veuillez vous connecter sur la page d&apos;accueil pour consulter le classement.
           </p>
           <Link
             href="/"
@@ -282,8 +281,7 @@ export default function HallOfFamePage() {
               Hall of Fame Â· Force de persuasion
             </h1>
             <p className="text-sm text-slate-400">
-              Classement neutre (0â€“100) et points cumulÃ©s selon la qualitÃ©
-              argumentative et les victoires.
+              Classement neutre (0â€“100) et points cumulÃ©s selon la qualitÃ© argumentative et les victoires.
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -455,6 +453,11 @@ export default function HallOfFamePage() {
                         )}
                       </div>
                     </div>
+                    {ev.orchestrator_model && (
+                      <p className="text-[11px] text-slate-400">
+                        Orchestrateur : <span className="font-mono text-slate-200">{ev.orchestrator_model}</span>
+                      </p>
+                    )}
                     {ev.debates?.topic && (
                       <p className="text-slate-200 font-medium">
                         {ev.debates.topic}

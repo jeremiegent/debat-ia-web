@@ -546,31 +546,53 @@ export default function HallOfFamePage() {
 
 Write-Utf8NoBom -RelPath "src\app\hall-of-fame\page.tsx" -Content $hofCode
 
-# 3. Ensure orchestrator model and per-participant points appear in evaluation synthesis & page.tsx
+# 3. Update src/app/page.tsx safely using single-quoted replacement strings
 $pagePath = Join-Path $ProjectRoot "src\app\page.tsx"
 if (Test-Path $pagePath) {
   $pageRaw = [System.IO.File]::ReadAllText($pagePath, [System.Text.Encoding]::UTF8)
 
-  # Ensure orchestrator model is shown in evaluation header if not already present
-  if ($pageRaw -notmatch "Orchestrateur\s*:\s*\{") {
-    $pageRaw = $pageRaw -replace "(Évaluation de l&apos;orchestrateur\s*</p>)", "Évaluation de l&apos;orchestrateur{orchestratorModelUsed ? ` — \${orchestratorModelUsed}` : ``}</p>"
+  if ($pageRaw -notmatch "Orchestrateur\s*:") {
+    $pattern1 = 'Évaluation de l&apos;orchestrateur\s*</p>'
+    $replacement1 = 'Évaluation de l&apos;orchestrateur{orchestratorModelUsed ? " — " + orchestratorModelUsed : ""}</p>'
+    $pageRaw = [regex]::Replace($pageRaw, $pattern1, $replacement1, 1)
   }
 
-  # Ensure points earned per participant is explicitly rendered in evaluation breakdown if not already present
   if ($pageRaw -notmatch "item\.pointsEarned\s*\}\s*pts") {
-    $pageRaw = $pageRaw -replace "(\{item\.persuasionScore\.toFixed\(1\)\}\s*/\s*100)", "{item.persuasionScore.toFixed(1)} / 100 · +{item.pointsEarned} pts"
+    $pattern2 = '\{item\.persuasionScore\.toFixed\(1\)\}\s*/\s*100'
+    $replacement2 = '{item.persuasionScore.toFixed(1)} / 100 · +{item.pointsEarned} pts'
+    $pageRaw = [regex]::Replace($pageRaw, $pattern2, $replacement2)
   }
 
   Write-Utf8NoBom -RelPath "src\app\page.tsx" -Content $pageRaw
 }
 
+# 4. Update src/app/api/debate/route.ts safely using single-quoted strings
 $routePath = Join-Path $ProjectRoot "src\app\api\debate\route.ts"
 if (Test-Path $routePath) {
   $routeRaw = [System.IO.File]::ReadAllText($routePath, [System.Text.Encoding]::UTF8)
 
-  # Ensure evaluationSummary includes orchestrator model and each participant's points
   if ($routeRaw -notmatch "Bilan des points") {
-    $routeRaw = $routeRaw -replace "(evaluationSummary\s*=\s*parsed\.summary\s*\|\|\s*parsed\.synthesis\s*\|\|\s*`[^`]*`)", '$1 + `\n\nOrchestrateur : ${orchestratorModelUsed}\nBilan des points : ` + evaluationsWithPoints.map((e: any) => `${e.participantLabel} (${e.participantModel}) : +${e.pointsEarned} pts (${Number(e.persuasionScore).toFixed(1)}/100${e.isWinner ? ", vainqueur" : ""})`).join(" | ")'
+    $marker = 'const evaluationSummary ='
+    $idx = $routeRaw.IndexOf($marker)
+    if ($idx -ge 0) {
+      $lineEnd = $routeRaw.IndexOf(";", $idx)
+      if ($lineEnd -gt $idx) {
+        $before = $routeRaw.Substring(0, $lineEnd + 1)
+        $after = $routeRaw.Substring($lineEnd + 1)
+        $appendBlock = @'
+
+evaluationSummary =
+  `${evaluationSummary}\n\nOrchestrateur : ${orchestratorModelUsed}\nBilan des points : ` +
+  evaluationsWithPoints
+    .map(
+      (e: { participantLabel: string; participantModel: string; pointsEarned: number; persuasionScore: number; isWinner: boolean }) =>
+        `${e.participantLabel} (${e.participantModel}) : +${e.pointsEarned} pts (${Number(e.persuasionScore).toFixed(1)}/100${e.isWinner ? ", vainqueur" : ""})`
+    )
+    .join(" | ");
+'@
+        $routeRaw = $before + $appendBlock + $after
+      }
+    }
   }
 
   Write-Utf8NoBom -RelPath "src\app\api\debate\route.ts" -Content $routeRaw

@@ -1,32 +1,30 @@
-export interface ArenaPointInput {
+export interface PointsCalculationInput {
   persuasionScore: number;
   isWinner: boolean;
-  mode?: "debate" | "dialogue" | "multi-duel" | string;
+  mode?: string | null;
 }
 
-export interface ArenaPointResult {
-  pointsEarned: number;
+export interface PointsCalculationResult {
   baseParticipationPoints: number;
   persuasionPoints: number;
-  victoryBonus: number;
+  victoryBonusPoints: number;
+  pointsEarned: number;
 }
 
-export function computeArenaPoints(input: ArenaPointInput): ArenaPointResult {
-  const safeScore = Math.max(0, Math.min(100, Number(input.persuasionScore) || 0));
-  const baseParticipationPoints = 10;
-  const persuasionPoints = Math.round(safeScore * 0.5);
-  const victoryBonus = input.isWinner
-    ? input.mode === "dialogue"
-      ? 25
-      : input.mode === "multi-duel"
-        ? 30
-        : 20
-    : 0;
+export function computeArenaPoints(
+  input: PointsCalculationInput
+): PointsCalculationResult {
+  const clampedScore = Math.max(0, Math.min(100, Number(input.persuasionScore) || 0));
+  const isDuel = input.mode === "dialogue";
+
+  const baseParticipationPoints = isDuel ? 15 : 20;
+  const persuasionPoints = Math.round(clampedScore * (isDuel ? 1.2 : 1.0));
+  const victoryBonusPoints = input.isWinner ? (isDuel ? 35 : 30) : 0;
 
   return {
-    pointsEarned: baseParticipationPoints + persuasionPoints + victoryBonus,
     baseParticipationPoints,
     persuasionPoints,
-    victoryBonus,
+    victoryBonusPoints,
+    pointsEarned: baseParticipationPoints + persuasionPoints + victoryBonusPoints,
   };
 }
