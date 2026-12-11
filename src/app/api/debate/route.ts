@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { GoogleGenAI } from "@google/genai";
 import OpenAI from "openai";
 import { decryptSecret } from "@/lib/crypto";
+import { computeArenaPoints } from "@/lib/scoring";
 import {
   KNOWLEDGE_TAXONOMY,
   getDomainLabel,
@@ -1138,6 +1139,11 @@ ${contributions
 
         if (!evalInsertErr) {
           for (const r of rowsToInsert) {
+            const ptsBreakdown = computeArenaPoints({
+              persuasionScore: r.persuasion_score,
+              isWinner: r.is_winner,
+              mode: isDialogueMode ? "dialogue" : "debate",
+            });
             savedEvaluations.push({
               participantIndex:
                 scoredRows.find(
@@ -1148,6 +1154,7 @@ ${contributions
               participantModel: r.participant_model,
               participantLabel: r.participant_label,
               persuasionScore: r.persuasion_score,
+              pointsEarned: ptsBreakdown.pointsEarned,
               isWinner: r.is_winner,
               judgeRationale: r.judge_rationale ?? "",
             });

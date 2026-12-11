@@ -24,6 +24,7 @@ interface ModelRankingItem {
   avgScore: number;
   evaluationsCount: number;
   winsCount: number;
+  totalPoints: number;
   winRate: number;
 }
 
@@ -65,11 +66,11 @@ const HOF_LABELS: Record<
     avgScoreLabel: "Score moyen",
     evalsLabel: "Évaluations",
     winsLabel: "Victoires",
-    winRateLabel: "Taux de victoire",
+    winRateLabel: "Points / Taux de victoire",
     colRank: "Rang",
     colModel: "Modèle IA",
     colAvgScore: "Score moyen",
-    colWinRate: "Taux de victoire",
+    colWinRate: "Points / Taux de victoire",
     colEvals: "Évaluations",
   },
   en: {

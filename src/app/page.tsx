@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { UI_TEXT, type UiLang } from "@/lib/i18n";
+import { computeArenaPoints } from "@/lib/scoring";
 import {
   KNOWLEDGE_TAXONOMY,
   getDomainLabel,
@@ -37,6 +38,7 @@ interface ParticipantCard {
   turn2: string | null;
   turn2Tokens: number | null;
   persuasionScore: number | null;
+  pointsEarned: number | null;
   isWinner: boolean;
   judgeRationale: string | null;
   loading: boolean;
@@ -849,6 +851,7 @@ export default function HomePage() {
             match.persuasionScore ?? match.persuasion_score ?? 0
           ),
           isWinner: Boolean(match.isWinner ?? match.is_winner),
+          pointsEarned: typeof match.pointsEarned === "number" ? match.pointsEarned : computeArenaPoints({ persuasionScore: Number(match.persuasionScore ?? match.persuasion_score ?? 0), isWinner: Boolean(match.isWinner ?? match.is_winner), mode }).pointsEarned,
           judgeRationale: String(
             match.judgeRationale ?? match.judge_rationale ?? ""
           ),
