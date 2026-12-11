@@ -153,6 +153,12 @@ function parseClassificationResponse(
   return fallback;
 }
 
+const FALLBACK_GEMINI_MODELS = [
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-2.0-flash",
+];
+
 async function discoverLiveGeminiModels(ai: GoogleGenAI): Promise<string[]> {
   try {
     const discovered: string[] = [];
@@ -160,16 +166,27 @@ async function discoverLiveGeminiModels(ai: GoogleGenAI): Promise<string[]> {
     for await (const m of pager) {
       const rawName = typeof m.name === "string" ? m.name : "";
       const cleanId = rawName.replace(/^models\//, "").trim();
+      const lower = cleanId.toLowerCase();
+      if (!cleanId || !lower.includes("gemini")) continue;
+      if (
+        lower.includes("embedding") ||
+        lower.includes("imagen") ||
+        lower.includes("veo") ||
+        lower.includes("aqa")
+      ) {
+        continue;
+      }
       const actions = Array.isArray(m.supportedActions) ? m.supportedActions : [];
       const supportsGen =
-        actions.length === 0 || actions.includes("generateContent");
-      if (cleanId && supportsGen && !discovered.includes(cleanId)) {
+        actions.length === 0 ||
+        actions.some((a) => String(a).toLowerCase().includes("generate"));
+      if (supportsGen && !discovered.includes(cleanId)) {
         discovered.push(cleanId);
       }
     }
-    return discovered;
+    return discovered.length > 0 ? discovered : FALLBACK_GEMINI_MODELS;
   } catch {
-    return [];
+    return FALLBACK_GEMINI_MODELS;
   }
 }
 
