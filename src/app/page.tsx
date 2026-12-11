@@ -1,6 +1,5 @@
-import { FormattedLlmResponse } from "@/components/FormattedLlmResponse";
 "use client";
-
+import { FormattedLlmResponse } from "@/components/FormattedLlmResponse";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
