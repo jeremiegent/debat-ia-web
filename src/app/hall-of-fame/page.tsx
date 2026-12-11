@@ -9,6 +9,9 @@ import {
   KNOWLEDGE_TAXONOMY,
   getDomainLabel,
   getSubdomainLabel,
+  inferTaxonomyFromTopicHeuristic,
+  normalizeDomainId,
+  normalizeSubdomainId,
 } from "@/lib/taxonomy";
 import { ArenaBackdrop } from "@/components/ArenaBackdrop";
 import type { User } from "@supabase/supabase-js";
@@ -16,18 +19,23 @@ import type { User } from "@supabase/supabase-js";
 interface EvaluationRow {
   id: string;
   debate_id: string;
-  domain_id: string | null;
-  subdomain_id: string | null;
-  mode: string | null;
-  orchestrator_model: string | null;
+  domain_id?: string | null;
+  subdomain_id?: string | null;
+  mode?: string | null;
+  orchestrator_model?: string | null;
   participant_model: string;
-  participant_label: string | null;
+  participant_label?: string | null;
   persuasion_score: number;
   is_winner: boolean;
-  judge_rationale: string | null;
-  created_at: string;
+  judge_rationale?: string | null;
+  created_at?: string;
   debates?: {
     topic?: string | null;
+    domain?: string | null;
+    subdomain?: string | null;
+    domain_id?: string | null;
+    subdomain_id?: string | null;
+    mode?: string | null;
   } | null;
 }
 
@@ -92,22 +100,24 @@ export default function HallOfFamePage() {
       let query = supabase
         .from("debate_evaluations")
         .select(
-          "id, debate_id, domain_id, subdomain_id, mode, orchestrator_model, participant_model, participant_label, persuasion_score, is_winner, judge_rationale, created_at, debates(topic)"
+          "id, debate_id, orchestrator_model, participant_model, participant_label, persuasion_score, is_winner, judge_rationale, created_at, debates(topic, domain, subdomain, mode)"
         )
         .order("created_at", { ascending: false })
         .limit(200);
 
-      if (domainFilter !== "all") {
-        query = query.eq("domain_id", domainFilter);
-      }
-      if (subdomainFilter !== "all") {
-        query = query.eq("subdomain_id", subdomainFilter);
-      }
-      if (modeFilter !== "all") {
-        query = query.eq("mode", modeFilter);
+      let { data, error } = await query;
+
+      if (error) {
+        const fallbackQuery = await supabase
+          .from("debate_evaluations")
+          .select(
+            "id, debate_id, orchestrator_model, participant_model, participant_label, persuasion_score, is_winner, judge_rationale, debates(topic)"
+          )
+          .limit(200);
+        data = fallbackQuery.data as typeof data;
+        error = fallbackQuery.error;
       }
 
-      const { data, error } = await query;
       if (error) {
         setErrorMsg(error.message);
         setRankings([]);
@@ -115,16 +125,45 @@ export default function HallOfFamePage() {
         return;
       }
 
-      const rows: EvaluationRow[] = Array.isArray(data)
+      const rawRows: EvaluationRow[] = Array.isArray(data)
         ? (data as unknown as EvaluationRow[])
         : [];
-      setRecentEvaluations(rows.slice(0, 30));
+
+      const enrichedRows = rawRows.map((r) => {
+        const topicStr = r.debates?.topic || "";
+        const heuristic = inferTaxonomyFromTopicHeuristic(topicStr);
+        const domId = normalizeDomainId(
+          r.domain_id || r.debates?.domain_id || r.debates?.domain || heuristic.domainId
+        );
+        const subId = normalizeSubdomainId(
+          domId,
+          r.subdomain_id || r.debates?.subdomain_id || r.debates?.subdomain || heuristic.subdomainId
+        );
+        const resolvedMode = r.mode || r.debates?.mode || "debate";
+        return {
+          ...r,
+          domain_id: domId,
+          subdomain_id: subId,
+          mode: resolvedMode,
+        };
+      });
+
+      const filteredRows = enrichedRows.filter((r) => {
+        if (domainFilter !== "all" && r.domain_id !== domainFilter) return false;
+        if (subdomainFilter !== "all" && r.subdomain_id !== subdomainFilter) {
+          return false;
+        }
+        if (modeFilter !== "all" && r.mode !== modeFilter) return false;
+        return true;
+      });
+
+      setRecentEvaluations(filteredRows.slice(0, 30));
 
       const byModel = new Map<
         string,
         Array<{ score: number; isWinner: boolean; mode: string }>
       >();
-      for (const r of rows) {
+      for (const r of filteredRows) {
         const modelName = (r.participant_model || "unknown").trim();
         const scoreNum = Number(r.persuasion_score);
         if (Number.isNaN(scoreNum)) continue;
