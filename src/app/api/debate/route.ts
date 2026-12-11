@@ -1067,13 +1067,14 @@ Write a structured 3-part report:
       let totalEvalTokens = 0;
       let combinedNotice = orchRes.notice;
       const savedEvaluations: Array<{
-        participantIndex: number;
-        participantModel: string;
-        participantLabel: string;
-        persuasionScore: number;
-        isWinner: boolean;
-        judgeRationale: string;
-      }> = [];
+          participantIndex: number;
+          participantModel: string;
+          participantLabel: string;
+          persuasionScore: number;
+          pointsEarned: number;
+          isWinner: boolean;
+          judgeRationale: string;
+        }> = [];
 
       if (contributions.length > 0 && debateId) {
         const judgePrompt = `You are an impartial debate judge evaluating ONLY persuasive force and argumentative quality (0.0 to 100.0).
@@ -1144,6 +1145,11 @@ ${contributions
               isWinner: r.is_winner,
               mode: isDialogueMode ? "dialogue" : "debate",
             });
+            const ptsInfo = computeArenaPoints({
+              persuasionScore: r.persuasion_score,
+              isWinner: r.is_winner,
+              mode: isDialogueMode ? "dialogue" : "debate",
+            });
             savedEvaluations.push({
               participantIndex:
                 scoredRows.find(
@@ -1154,7 +1160,7 @@ ${contributions
               participantModel: r.participant_model,
               participantLabel: r.participant_label,
               persuasionScore: r.persuasion_score,
-              pointsEarned: ptsBreakdown.pointsEarned,
+              pointsEarned: ptsInfo.pointsEarned,
               isWinner: r.is_winner,
               judgeRationale: r.judge_rationale ?? "",
             });

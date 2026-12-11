@@ -69,6 +69,7 @@ interface EvaluationResultItem {
   participantLabel?: string;
   persuasion_score?: number;
   persuasionScore?: number;
+  pointsEarned?: number;
   is_winner?: boolean;
   isWinner?: boolean;
   judge_rationale?: string | null;
@@ -649,6 +650,15 @@ export default function HomePage() {
             isWinner: Boolean(matchedEval?.is_winner ?? matchedEval?.isWinner),
             judgeRationale:
               matchedEval?.judge_rationale ?? matchedEval?.judgeRationale ?? null,
+            pointsEarned: matchedEval
+              ? computeArenaPoints({
+                  persuasionScore: Number(
+                    matchedEval.persuasion_score ?? matchedEval.persuasionScore ?? 0
+                  ),
+                  isWinner: Boolean(matchedEval.is_winner ?? matchedEval.isWinner),
+                  mode: "debate",
+                }).pointsEarned
+              : null,
             loading: false,
           };
           existing.modelUsed = m.model_used;
@@ -993,6 +1003,7 @@ export default function HomePage() {
             persuasionScore: null,
             isWinner: false,
             judgeRationale: null,
+            pointsEarned: null,
             loading: true,
           })
         );

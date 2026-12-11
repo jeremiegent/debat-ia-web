@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { UI_TEXT, type UiLang } from "@/lib/i18n";
+import { computeArenaPoints } from "@/lib/scoring";
 import { KNOWLEDGE_TAXONOMY } from "@/lib/taxonomy";
 import { ArenaBackdrop } from "@/components/ArenaBackdrop";
 
@@ -22,9 +23,9 @@ interface EvaluationRow {
 interface ModelRankingItem {
   model: string;
   avgScore: number;
+  totalPoints: number;
   evaluationsCount: number;
   winsCount: number;
-  totalPoints: number;
   winRate: number;
 }
 
