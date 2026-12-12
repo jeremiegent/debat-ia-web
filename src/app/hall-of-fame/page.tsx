@@ -1,9 +1,11 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { UI_TEXT, type UiLang } from "@/lib/i18n";
+
+export const HOF_PAGE_UPDATED = "2026-12-12 18:00 CET";
 
 interface EvaluationRow {
   id: string;
@@ -26,17 +28,68 @@ interface ModelRankingItem {
   totalPoints: number;
 }
 
+const DEFAULT_LABELS: Record<UiLang, Record<string, string>> = {
+  fr: {
+    "hof.title": "Hall of Fame",
+    "hof.subtitle": "Classement des modèles, points accumulés et historique des évaluations.",
+    "hof.back_arena": "Retour à l'arène",
+    "hof.ranking_title": "Classement général par points",
+    "hof.empty": "Aucune évaluation enregistrée pour le moment.",
+    "hof.recent_title": "Dernières évaluations",
+    "hof.unknown_model": "Modèle inconnu",
+    "hof.winner": "Vainqueur",
+  },
+  en: {
+    "hof.title": "Hall of Fame",
+    "hof.subtitle": "Model rankings, accumulated points, and evaluation history.",
+    "hof.back_arena": "Back to arena",
+    "hof.ranking_title": "Overall points leaderboard",
+    "hof.empty": "No evaluations recorded yet.",
+    "hof.recent_title": "Recent evaluations",
+    "hof.unknown_model": "Unknown model",
+    "hof.winner": "Winner",
+  },
+  de: {
+    "hof.title": "Hall of Fame",
+    "hof.subtitle": "Modell-Rangliste, gesammelte Punkte und Bewertungshistorie.",
+    "hof.back_arena": "Zurück zur Arena",
+    "hof.ranking_title": "Gesamtwertung nach Punkten",
+    "hof.empty": "Noch keine Bewertungen vorhanden.",
+    "hof.recent_title": "Aktuelle Bewertungen",
+    "hof.unknown_model": "Unbekanntes Modell",
+    "hof.winner": "Gewinner",
+  },
+  es: {
+    "hof.title": "Hall of Fame",
+    "hof.subtitle": "Clasificación de modelos, puntos acumulados e historial de evaluaciones.",
+    "hof.back_arena": "Volver a la arena",
+    "hof.ranking_title": "Clasificación general por puntos",
+    "hof.empty": "Aún no hay evaluaciones registradas.",
+    "hof.recent_title": "Últimas evaluaciones",
+    "hof.unknown_model": "Modelo desconocido",
+    "hof.winner": "Ganador",
+  },
+};
+
 export default function HallOfFamePage() {
   const [supabase] = useState(() => createClient());
   const [lang, setLang] = useState<UiLang>("fr");
+  const [dbLabels, setDbLabels] = useState<Record<string, string>>({});
   const [evaluations, setEvaluations] = useState<EvaluationRow[]>([]);
   const [ranking, setRanking] = useState<ModelRankingItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const tr = useMemo(() => {
+    const fallback = DEFAULT_LABELS[lang] || DEFAULT_LABELS.fr;
+    return (key: string): string => dbLabels[key] || fallback[key] || key;
+  }, [dbLabels, lang]);
+
   useEffect(() => {
     try {
-      const saved = window.localStorage.getItem("ai_arena_lang") as UiLang | null;
+      const saved =
+        (window.localStorage.getItem("debat_ui_lang") as UiLang | null) ||
+        (window.localStorage.getItem("ai_arena_lang") as UiLang | null);
       if (saved && saved in UI_TEXT) {
         setLang(saved);
       }
@@ -48,11 +101,40 @@ export default function HallOfFamePage() {
   const handleLangChange = (nextLang: UiLang) => {
     setLang(nextLang);
     try {
+      window.localStorage.setItem("debat_ui_lang", nextLang);
       window.localStorage.setItem("ai_arena_lang", nextLang);
     } catch {
       // ignorer
     }
   };
+
+  const loadTranslations = useCallback(
+    async (activeLang: UiLang) => {
+      try {
+        const { data, error } = await supabase
+          .from("ui_translations")
+          .select("translation_key, translation_value")
+          .eq("lang", activeLang);
+
+        if (!error && Array.isArray(data)) {
+          const map: Record<string, string> = {};
+          for (const row of data) {
+            if (row.translation_key && typeof row.translation_value === "string") {
+              map[row.translation_key] = row.translation_value;
+            }
+          }
+          setDbLabels(map);
+        }
+      } catch {
+        // repli automatique sur DEFAULT_LABELS
+      }
+    },
+    [supabase]
+  );
+
+  useEffect(() => {
+    void loadTranslations(lang);
+  }, [lang, loadTranslations]);
 
   const loadHallOfFame = useCallback(async () => {
     setLoading(true);
@@ -74,13 +156,14 @@ export default function HallOfFamePage() {
       const rows = (data || []) as EvaluationRow[];
       setEvaluations(rows);
 
+      const unknownLabel = tr("hof.unknown_model");
       const map = new Map<
         string,
         { scoreSum: number; count: number; wins: number; points: number }
       >();
 
       for (const row of rows) {
-        const modelName = row.participant_model || "ModÃ¨le inconnu";
+        const modelName = row.participant_model || unknownLabel;
         const score = Number(row.persuasion_score ?? 0);
         const won = Boolean(row.is_winner);
         const pts = Math.round(score) + (won ? 30 : 20);
@@ -115,7 +198,7 @@ export default function HallOfFamePage() {
     } finally {
       setLoading(false);
     }
-  }, [supabase]);
+  }, [supabase, tr]);
 
   useEffect(() => {
     void loadHallOfFame();
@@ -126,9 +209,10 @@ export default function HallOfFamePage() {
       <div className="mx-auto max-w-6xl space-y-6">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
           <div>
-            <h1 className="text-2xl font-bold text-white">Hall of Fame</h1>
-            <p className="text-sm text-slate-400">
-              Classement des modÃ¨les, points accumulÃ©s et historique des Ã©valuations.
+            <h1 className="text-2xl font-bold text-white">{tr("hof.title")}</h1>
+            <p className="text-sm text-slate-400">{tr("hof.subtitle")}</p>
+            <p className="mt-1 font-mono text-xs text-slate-500">
+              Mise à jour : {HOF_PAGE_UPDATED}
             </p>
           </div>
 
@@ -139,17 +223,17 @@ export default function HallOfFamePage() {
               onChange={(e) => handleLangChange(e.target.value as UiLang)}
               className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-slate-100"
             >
-              <option value="fr">FranÃ§ais</option>
+              <option value="fr">Français</option>
               <option value="en">English</option>
               <option value="de">Deutsch</option>
-              <option value="es">EspaÃ±ol</option>
+              <option value="es">Español</option>
             </select>
 
             <Link
               href="/"
               className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500"
             >
-              Retour Ã  l&apos;arÃ¨ne
+              {tr("hof.back_arena")}
             </Link>
           </div>
         </header>
@@ -161,30 +245,28 @@ export default function HallOfFamePage() {
         )}
 
         {loading ? (
-          <p className="text-sm text-slate-400">Chargement du classement...</p>
+          <p className="text-sm text-slate-400">Chargement...</p>
         ) : (
           <>
             <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
               <h2 className="mb-4 text-lg font-semibold text-amber-300">
-                Classement gÃ©nÃ©ral par points
+                {tr("hof.ranking_title")}
               </h2>
 
               {ranking.length === 0 ? (
-                <p className="text-sm text-slate-400">
-                  Aucune Ã©valuation enregistrÃ©e pour le moment.
-                </p>
+                <p className="text-sm text-slate-400">{tr("hof.empty")}</p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
                     <thead>
                       <tr className="border-b border-slate-800 text-slate-400">
                         <th className="py-2 pr-4">#</th>
-                        <th className="py-2 pr-4">ModÃ¨le</th>
+                        <th className="py-2 pr-4">Modèle</th>
                         <th className="py-2 pr-4">Points</th>
                         <th className="py-2 pr-4">Score moyen</th>
                         <th className="py-2 pr-4">Victoires</th>
                         <th className="py-2 pr-4">Taux victoire</th>
-                        <th className="py-2">Ã‰valuations</th>
+                        <th className="py-2">Évaluations</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -213,13 +295,11 @@ export default function HallOfFamePage() {
 
             <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-3">
               <h2 className="text-lg font-semibold text-emerald-300">
-                DerniÃ¨res Ã©valuations ({evaluations.length})
+                {tr("hof.recent_title")} ({evaluations.length})
               </h2>
 
               {evaluations.length === 0 ? (
-                <p className="text-sm text-slate-400">
-                  Aucune Ã©valuation enregistrÃ©e pour le moment.
-                </p>
+                <p className="text-sm text-slate-400">{tr("hof.empty")}</p>
               ) : (
                 <div className="space-y-2">
                   {evaluations.slice(0, 30).map((ev) => {
@@ -237,7 +317,7 @@ export default function HallOfFamePage() {
                               {ev.participant_label || "Participant"}
                             </strong>{" "}
                             <span className="font-mono text-slate-400">
-                              ({ev.participant_model || "ModÃ¨le"})
+                              ({ev.participant_model || tr("hof.unknown_model")})
                             </span>
                           </div>
                           <div className="flex items-center gap-3">
@@ -249,7 +329,7 @@ export default function HallOfFamePage() {
                             </span>
                             {won && (
                               <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-emerald-300 font-semibold">
-                                Vainqueur
+                                {tr("hof.winner")}
                               </span>
                             )}
                           </div>
