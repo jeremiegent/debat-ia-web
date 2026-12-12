@@ -223,10 +223,10 @@ export default function HallOfFamePage() {
               onChange={(e) => handleLangChange(e.target.value as UiLang)}
               className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-slate-100"
             >
-              <option value="fr">FranÃ§ais</option>
+              <option value="fr">Français</option>
               <option value="en">English</option>
               <option value="de">Deutsch</option>
-              <option value="es">EspaÃ±ol</option>
+              <option value="es">Español</option>
             </select>
 
             <Link

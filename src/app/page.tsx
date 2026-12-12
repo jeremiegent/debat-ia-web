@@ -334,7 +334,18 @@ export default function HomePage() {
         });
 
         if (!res.ok) return;
-        const data = await res.json();
+        const rawBody = await res.text();
+      if (!rawBody || !rawBody.trim()) {
+        setErrorMsg(`RÃ©ponse vide du serveur (HTTP ${res.status}) lors du chargement du dÃ©bat.`);
+        return;
+      }
+      let data: Record<string, unknown>;
+      try {
+        data = JSON.parse(rawBody) as Record<string, unknown>;
+      } catch {
+        setErrorMsg(`RÃ©ponse JSON invalide (HTTP ${res.status}) : ${rawBody.slice(0, 180)}`);
+        return;
+      }
         const gList: string[] = Array.isArray(data.geminiModels)
           ? data.geminiModels
           : [];
@@ -548,7 +559,18 @@ export default function HomePage() {
           openrouterKey: openrouterKey.trim() || "placeholder",
         }),
       });
-      const data = await res.json();
+      const rawBody = await res.text();
+      if (!rawBody || !rawBody.trim()) {
+        setErrorMsg(`RÃ©ponse vide du serveur (HTTP ${res.status}) lors du chargement du dÃ©bat.`);
+        return;
+      }
+      let data: Record<string, unknown>;
+      try {
+        data = JSON.parse(rawBody) as Record<string, unknown>;
+      } catch {
+        setErrorMsg(`RÃ©ponse JSON invalide (HTTP ${res.status}) : ${rawBody.slice(0, 180)}`);
+        return;
+      }
       if (!res.ok) {
         setErrorMsg(data.error || "Erreur de chargement.");
         return;
@@ -697,7 +719,18 @@ export default function HomePage() {
           openrouterKey: openrouterKey.trim() || "placeholder",
         }),
       });
-      const data = await res.json();
+      const rawBody = await res.text();
+      if (!rawBody || !rawBody.trim()) {
+        setErrorMsg(`RÃ©ponse vide du serveur (HTTP ${res.status}) lors du chargement du dÃ©bat.`);
+        return;
+      }
+      let data: Record<string, unknown>;
+      try {
+        data = JSON.parse(rawBody) as Record<string, unknown>;
+      } catch {
+        setErrorMsg(`RÃ©ponse JSON invalide (HTTP ${res.status}) : ${rawBody.slice(0, 180)}`);
+        return;
+      }
       if (!res.ok) {
         setErrorMsg(data.error || "Erreur lors de la suppression.");
         return;
