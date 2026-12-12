@@ -559,26 +559,35 @@ export default function HomePage() {
           openrouterKey: openrouterKey.trim() || "placeholder",
         }),
       });
+      interface LoadDebateResponse {
+        error?: string;
+        debate?: DebateRecord;
+        messages?: StoredMessage[];
+        evaluations?: EvaluationResultItem[];
+      }
+
       const rawBody = await res.text();
       if (!rawBody || !rawBody.trim()) {
         setErrorMsg(`RÃ©ponse vide du serveur (HTTP ${res.status}) lors du chargement du dÃ©bat.`);
         return;
       }
-      let data: Record<string, unknown>;
+
+      let data: LoadDebateResponse;
       try {
-        data = JSON.parse(rawBody) as Record<string, unknown>;
+        data = JSON.parse(rawBody) as LoadDebateResponse;
       } catch {
         setErrorMsg(`RÃ©ponse JSON invalide (HTTP ${res.status}) : ${rawBody.slice(0, 180)}`);
         return;
       }
+
       if (!res.ok) {
-        setErrorMsg(data.error || "Erreur de chargement.");
+        setErrorMsg(data.error || `Erreur de chargement (HTTP ${res.status}).`);
         return;
       }
 
-      const loadedDebate: DebateRecord = data.debate || item;
-      const msgs: StoredMessage[] = data.messages || [];
-      const evals: EvaluationResultItem[] = data.evaluations || [];
+      const loadedDebate: DebateRecord = data.debate ?? item;
+      const msgs: StoredMessage[] = Array.isArray(data.messages) ? data.messages : [];
+      const evals: EvaluationResultItem[] = Array.isArray(data.evaluations) ? data.evaluations : [];
       const orchMsgs = msgs.filter((m) => m.speaker_role === "orchestrator");
 
       const partMsgs = msgs.filter((m) => m.speaker_role.startsWith("participant_"));
@@ -719,18 +728,7 @@ export default function HomePage() {
           openrouterKey: openrouterKey.trim() || "placeholder",
         }),
       });
-      const rawBody = await res.text();
-      if (!rawBody || !rawBody.trim()) {
-        setErrorMsg(`RÃ©ponse vide du serveur (HTTP ${res.status}) lors du chargement du dÃ©bat.`);
-        return;
-      }
-      let data: Record<string, unknown>;
-      try {
-        data = JSON.parse(rawBody) as Record<string, unknown>;
-      } catch {
-        setErrorMsg(`RÃ©ponse JSON invalide (HTTP ${res.status}) : ${rawBody.slice(0, 180)}`);
-        return;
-      }
+      const data = await res.json();
       if (!res.ok) {
         setErrorMsg(data.error || "Erreur lors de la suppression.");
         return;
