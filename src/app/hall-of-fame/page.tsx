@@ -1,5 +1,7 @@
 "use client";
 
+import { PageFooter } from "@/components/PageFooter";
+
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
@@ -225,7 +227,6 @@ export default function HallOfFamePage() {
             >
               <option value="fr">Français</option>
               <option value="en">English</option>
-              <option value="de">Deutsch</option>
               <option value="es">Español</option>
             </select>
 
@@ -346,6 +347,7 @@ export default function HallOfFamePage() {
           </>
         )}
       </div>
+      <PageFooter pageKey="hall-of-fame" lang={lang} />
     </main>
   );
 }

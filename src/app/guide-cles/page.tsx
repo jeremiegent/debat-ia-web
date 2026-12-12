@@ -1,5 +1,7 @@
 "use client";
 
+import { PageFooter } from "@/components/PageFooter";
+
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { UI_TEXT, type UiLang } from "@/lib/i18n";
@@ -38,7 +40,6 @@ export default function GuideClesPage() {
             >
               <option value="fr">Français</option>
               <option value="en">English</option>
-              <option value="de">Deutsch</option>
               <option value="es">Español</option>
             </select>
             <Link
@@ -119,6 +120,7 @@ export default function GuideClesPage() {
           <p>{t.guideTipBody}</p>
         </div>
       </div>
+      <PageFooter pageKey="guide-cles" lang={uiLang} />
     </main>
   );
 }

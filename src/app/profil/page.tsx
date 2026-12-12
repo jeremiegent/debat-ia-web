@@ -1,5 +1,7 @@
 "use client";
 
+import { PageFooter } from "@/components/PageFooter";
+
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
@@ -389,7 +391,7 @@ export default function ProfilPage() {
             disabled={saving}
             className="rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-5 py-2.5 text-sm font-medium cursor-pointer"
           >
-            {saving ? "Enregistrement en cours..." : t.saveProfileBtn}
+            {saving ? (uiLang === "en" ? "Saving..." : "Enregistrement en cours...") : t.saveProfileBtn}
           </button>
 
           {savedMsg && (
@@ -404,6 +406,7 @@ export default function ProfilPage() {
           )}
         </form>
       </div>
+      <PageFooter pageKey="profil" lang={uiLang} />
     </main>
   );
 }

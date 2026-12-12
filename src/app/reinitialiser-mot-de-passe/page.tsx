@@ -1,5 +1,7 @@
 "use client";
 
+import { PageFooter } from "@/components/PageFooter";
+
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
@@ -174,6 +176,7 @@ export default function ResetPasswordPage() {
           </p>
         )}
       </div>
+      <PageFooter pageKey="reset-pw" lang={uiLang} />
     </main>
   );
 }

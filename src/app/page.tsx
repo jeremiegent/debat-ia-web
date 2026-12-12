@@ -1,5 +1,7 @@
 "use client";
 
+import { PageFooter } from "@/components/PageFooter";
+
 import { FormattedLlmResponse } from "@/components/FormattedLlmResponse";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -15,7 +17,6 @@ import {
 } from "@/lib/taxonomy";
 import { ArenaBackdrop } from "@/components/ArenaBackdrop";
 import type { User } from "@supabase/supabase-js";
-
 interface DebateRecord {
   id: string;
   topic: string;
@@ -728,7 +729,7 @@ export default function HomePage() {
           openrouterKey: openrouterKey.trim() || "placeholder",
         }),
       });
-      const data = await res.json();
+      const data = (await (async () => { const __raw = await res.text(); if (!__raw || !__raw.trim()) throw new Error("RÃ©ponse vide du serveur (HTTP " + res.status + ")"); try { return JSON.parse(__raw); } catch { throw new Error("RÃ©ponse JSON invalide (HTTP " + res.status + ") : " + __raw.slice(0, 180)); } })());
       if (!res.ok) {
         setErrorMsg(data.error || "Erreur lors de la suppression.");
         return;
@@ -848,7 +849,7 @@ export default function HomePage() {
         ...extra,
       }),
     });
-    const data = await res.json();
+    const data = (await (async () => { const __raw = await res.text(); if (!__raw || !__raw.trim()) throw new Error("RÃ©ponse vide du serveur (HTTP " + res.status + ")"); try { return JSON.parse(__raw); } catch { throw new Error("RÃ©ponse JSON invalide (HTTP " + res.status + ") : " + __raw.slice(0, 180)); } })());
     if (!res.ok) {
       throw new Error(data.error || `Erreur à l'étape ${step}`);
     }
@@ -1205,7 +1206,6 @@ export default function HomePage() {
       >
         <option value="fr">Français</option>
         <option value="en">English</option>
-        <option value="de">Deutsch</option>
         <option value="es">Español</option>
       </select>
     </div>
@@ -1216,6 +1216,7 @@ export default function HomePage() {
       <main className="relative min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
         <ArenaBackdrop />
         <p className="relative z-10 text-slate-400">...</p>
+        <PageFooter pageKey="home" lang={uiLang} />
       </main>
     );
   }
@@ -1334,6 +1335,7 @@ export default function HomePage() {
             </p>
           )}
         </div>
+        <PageFooter pageKey="home" lang={uiLang} />
       </main>
     );
   }
@@ -1778,7 +1780,7 @@ export default function HomePage() {
                     </span>
                   )}
                 </div>
-                <p className="text-sm whitespace-pre-line">{framing}</p>
+                <FormattedLlmResponse content={framing} variant="framing" className="text-sm" />
               </div>
             )}
 
@@ -1799,7 +1801,7 @@ export default function HomePage() {
                         </span>
                       )}
                     </div>
-                    <p className="text-sm whitespace-pre-line">{entry.text}</p>
+                    <FormattedLlmResponse content={entry.text} variant="turn" className="text-sm" />
                   </div>
                 ))}
               </div>
@@ -1874,7 +1876,7 @@ export default function HomePage() {
                               </span>
                             )}
                           </div>
-                          <p className="text-sm whitespace-pre-line">{card.turn1}</p>
+                          <FormattedLlmResponse content={card.turn1} variant="turn" className="text-sm" />
                         </div>
                       ) : (
                         <p className="text-xs text-slate-500 italic">{t.waitingTurn1}</p>
@@ -1890,7 +1892,7 @@ export default function HomePage() {
                               </span>
                             )}
                           </div>
-                          <p className="text-sm whitespace-pre-line">{card.turn2}</p>
+                          <FormattedLlmResponse content={card.turn2} variant="turn" className="text-sm" />
                         </div>
                       )}
 
@@ -1929,7 +1931,7 @@ export default function HomePage() {
                     </span>
                   )}
                 </div>
-                <p className="text-sm whitespace-pre-line">{followUp}</p>
+                <FormattedLlmResponse content={followUp} variant="followup" className="text-sm" />
               </div>
             )}
 
@@ -1945,12 +1947,14 @@ export default function HomePage() {
                     </span>
                   )}
                 </div>
-                <p className="text-sm whitespace-pre-line">{summary}</p>
+                <FormattedLlmResponse content={summary} variant="summary" className="text-sm" />
               </div>
             )}
           </div>
         </section>
       </div>
+      <PageFooter pageKey="home" lang={uiLang} />
     </main>
   );
 }
+

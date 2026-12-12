@@ -1,5 +1,3 @@
-"use client";
-
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { GoogleGenAI } from "@google/genai";
@@ -365,58 +363,69 @@ export async function POST(req: Request) {
     } = body;
 
     if (step === "load") {
-      if (!debateId) {
-        return NextResponse.json({ error: "debateId manquant." }, { status: 400 });
-      }
-      const { data: debate, error: debateErr } = await supabase
-        .from("debates")
-        .select("*")
-        .eq("id", debateId)
-        .single();
+      try {
+        if (!debateId || typeof debateId !== "string") {
+          return NextResponse.json({ error: "debateId manquant." }, { status: 400 });
+        }
 
-      if (debateErr || !debate) {
-        return NextResponse.json(
-          { error: "Débat introuvable ou accès refusé." },
-          { status: 404 }
-        );
-      }
+        const { data: debate, error: debateErr } = await supabase
+          .from("debates")
+          .select("*")
+          .eq("id", debateId)
+          .single();
 
-      const normalizedDebate = {
-        ...debate,
-        domain_id: debate.domain_id || debate.domain || "philosophy-ethics",
-        subdomain_id:
-          debate.subdomain_id || debate.subdomain || "epistemology-knowledge",
-      };
+        if (debateErr || !debate) {
+          return NextResponse.json(
+            { error: debateErr?.message || "DÃ©bat introuvable ou accÃ¨s refusÃ©." },
+            { status: 404 }
+          );
+        }
 
-      const { data: messages, error: msgErr } = await supabase
-        .from("debate_messages")
-        .select("id, round_number, speaker_role, model_used, content, created_at")
-        .eq("debate_id", debateId)
-        .order("created_at", { ascending: true })
-        .order("id", { ascending: true });
+        const normalizedDebate = {
+          ...debate,
+          domain_id: debate.domain_id || debate.domain || "philosophy-ethics",
+          subdomain_id:
+            debate.subdomain_id || debate.subdomain || "epistemology-knowledge",
+        };
 
-      if (msgErr) {
-        return NextResponse.json(
-          { error: "Impossible de charger les messages du débat." },
-          { status: 500 }
-        );
-      }
+        const { data: messages, error: msgErr } = await supabase
+          .from("debate_messages")
+          .select("*")
+          .eq("debate_id", debateId)
+          .order("created_at", { ascending: true });
 
-      const { data: evaluations } = await supabase
-        .from("debate_evaluations")
-        .select(
-          "id, participant_model, participant_label, persuasion_score, is_winner, judge_rationale, orchestrator_model"
-        )
-        .eq("debate_id", debateId)
-        .order("persuasion_score", { ascending: false });
+        if (msgErr) {
+          return NextResponse.json(
+            { error: `Erreur chargement messages : ${msgErr.message}` },
+            { status: 500 }
+          );
+        }
 
-      return NextResponse.json({
-        debate: normalizedDebate,
-        messages: messages ?? [],
-        evaluations: evaluations ?? [],
-      });
+        const { data: evaluations, error: evalErr } = await supabase
+          .from("debate_evaluations")
+          .select("*")
+          .eq("debate_id", debateId);
+
+        if (evalErr) {
+          return NextResponse.json(
+            { error: `Erreur chargement Ã©valuations : ${evalErr.message}` },
+            { status: 500 }
+          );
+        }
+
+        return NextResponse.json({
+          debate: normalizedDebate,
+          messages: messages ?? [],
+          evaluations: evaluations ?? [],
+        });
+      } catch (err: unknown) {
+    const message =
+      err instanceof Error
+        ? `${err.name}: ${err.message}`
+        : String(err ?? "Erreur interne inconnue.");
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
     }
-
     if (step === "delete") {
       if (!debateId) {
         return NextResponse.json({ error: "debateId manquant." }, { status: 400 });
@@ -1191,7 +1200,10 @@ ${contributions
 
     return NextResponse.json({ error: "Étape inconnue." }, { status: 400 });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Erreur interne.";
+    const message =
+      err instanceof Error
+        ? `${err.name}: ${err.message}`
+        : String(err ?? "Erreur interne inconnue.");
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
