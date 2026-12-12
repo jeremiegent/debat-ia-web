@@ -671,9 +671,7 @@ export default function HomePage() {
           Array.from(map.values()).sort((a, b) => a.index - b.index)
         );
       }
-    } catch {
-      setErrorMsg("Erreur réseau.");
-    }
+    } catch (err: unknown) { const detail = err instanceof Error ? err.message : String(err ?? "Erreur inconnue"); setErrorMsg(`Erreur chargement dÃ©bat : ${detail}`); }
   }
 
   async function deleteDebate(debateId: string) {
@@ -718,9 +716,7 @@ export default function HomePage() {
         setSummary(null);
         setTopic("");
       }
-    } catch {
-      setErrorMsg("Erreur réseau lors de la suppression.");
-    }
+    } catch (err: unknown) { const detail = err instanceof Error ? err.message : String(err ?? "Erreur inconnue"); setErrorMsg(`Erreur chargement dÃ©bat : ${detail}`); }
   }
 
   async function signInWithGoogle() {
