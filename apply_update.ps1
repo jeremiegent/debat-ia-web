@@ -1,3 +1,9 @@
+$ErrorActionPreference = "Stop"
+$projectRoot = "C:\debat-ia-web"
+$targetFile = Join-Path $projectRoot "src\app\hall-of-fame\page.tsx"
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+$hofContent = @'
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -5,7 +11,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { UI_TEXT, type UiLang } from "@/lib/i18n";
 
-export const HOF_PAGE_UPDATED = "2026-12-12 18:00 CET";
+export const HOF_PAGE_UPDATED = "2026-12-12 18:04 CET";
 
 interface EvaluationRow {
   id: string;
@@ -212,7 +218,7 @@ export default function HallOfFamePage() {
             <h1 className="text-2xl font-bold text-white">{tr("hof.title")}</h1>
             <p className="text-sm text-slate-400">{tr("hof.subtitle")}</p>
             <p className="mt-1 font-mono text-xs text-slate-500">
-              Mise à jour : {HOF_PAGE_UPDATED}
+              Mise à jour : 2026-12-12 18:04 CET
             </p>
           </div>
 
@@ -349,3 +355,12 @@ export default function HallOfFamePage() {
     </main>
   );
 }
+'@
+
+$parentDir = Split-Path -Parent $targetFile
+if (-not (Test-Path $parentDir)) {
+  New-Item -ItemType Directory -Path $parentDir -Force | Out-Null
+}
+
+[System.IO.File]::WriteAllText($targetFile, $hofContent, $utf8NoBom)
+Write-Host "Ecrit en UTF-8 sans BOM : $targetFile" -ForegroundColor Green

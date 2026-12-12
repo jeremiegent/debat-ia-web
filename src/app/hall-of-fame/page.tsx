@@ -5,7 +5,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { UI_TEXT, type UiLang } from "@/lib/i18n";
 
-export const HOF_PAGE_UPDATED = "2026-12-12 18:00 CET";
+export const HOF_PAGE_UPDATED = "2026-12-12 18:04 CET";
 
 interface EvaluationRow {
   id: string;
@@ -31,12 +31,12 @@ interface ModelRankingItem {
 const DEFAULT_LABELS: Record<UiLang, Record<string, string>> = {
   fr: {
     "hof.title": "Hall of Fame",
-    "hof.subtitle": "Classement des modèles, points accumulés et historique des évaluations.",
-    "hof.back_arena": "Retour à l'arène",
-    "hof.ranking_title": "Classement général par points",
-    "hof.empty": "Aucune évaluation enregistrée pour le moment.",
-    "hof.recent_title": "Dernières évaluations",
-    "hof.unknown_model": "Modèle inconnu",
+    "hof.subtitle": "Classement des modÃ¨les, points accumulÃ©s et historique des Ã©valuations.",
+    "hof.back_arena": "Retour Ã  l'arÃ¨ne",
+    "hof.ranking_title": "Classement gÃ©nÃ©ral par points",
+    "hof.empty": "Aucune Ã©valuation enregistrÃ©e pour le moment.",
+    "hof.recent_title": "DerniÃ¨res Ã©valuations",
+    "hof.unknown_model": "ModÃ¨le inconnu",
     "hof.winner": "Vainqueur",
   },
   en: {
@@ -52,7 +52,7 @@ const DEFAULT_LABELS: Record<UiLang, Record<string, string>> = {
   de: {
     "hof.title": "Hall of Fame",
     "hof.subtitle": "Modell-Rangliste, gesammelte Punkte und Bewertungshistorie.",
-    "hof.back_arena": "Zurück zur Arena",
+    "hof.back_arena": "ZurÃ¼ck zur Arena",
     "hof.ranking_title": "Gesamtwertung nach Punkten",
     "hof.empty": "Noch keine Bewertungen vorhanden.",
     "hof.recent_title": "Aktuelle Bewertungen",
@@ -61,11 +61,11 @@ const DEFAULT_LABELS: Record<UiLang, Record<string, string>> = {
   },
   es: {
     "hof.title": "Hall of Fame",
-    "hof.subtitle": "Clasificación de modelos, puntos acumulados e historial de evaluaciones.",
+    "hof.subtitle": "ClasificaciÃ³n de modelos, puntos acumulados e historial de evaluaciones.",
     "hof.back_arena": "Volver a la arena",
-    "hof.ranking_title": "Clasificación general por puntos",
-    "hof.empty": "Aún no hay evaluaciones registradas.",
-    "hof.recent_title": "Últimas evaluaciones",
+    "hof.ranking_title": "ClasificaciÃ³n general por puntos",
+    "hof.empty": "AÃºn no hay evaluaciones registradas.",
+    "hof.recent_title": "Ãšltimas evaluaciones",
     "hof.unknown_model": "Modelo desconocido",
     "hof.winner": "Ganador",
   },
@@ -212,7 +212,7 @@ export default function HallOfFamePage() {
             <h1 className="text-2xl font-bold text-white">{tr("hof.title")}</h1>
             <p className="text-sm text-slate-400">{tr("hof.subtitle")}</p>
             <p className="mt-1 font-mono text-xs text-slate-500">
-              Mise à jour : {HOF_PAGE_UPDATED}
+              Mise Ã  jour : 2026-12-12 18:04 CET
             </p>
           </div>
 
@@ -223,10 +223,10 @@ export default function HallOfFamePage() {
               onChange={(e) => handleLangChange(e.target.value as UiLang)}
               className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-slate-100"
             >
-              <option value="fr">Français</option>
+              <option value="fr">FranÃ§ais</option>
               <option value="en">English</option>
               <option value="de">Deutsch</option>
-              <option value="es">Español</option>
+              <option value="es">EspaÃ±ol</option>
             </select>
 
             <Link
@@ -261,12 +261,12 @@ export default function HallOfFamePage() {
                     <thead>
                       <tr className="border-b border-slate-800 text-slate-400">
                         <th className="py-2 pr-4">#</th>
-                        <th className="py-2 pr-4">Modèle</th>
+                        <th className="py-2 pr-4">ModÃ¨le</th>
                         <th className="py-2 pr-4">Points</th>
                         <th className="py-2 pr-4">Score moyen</th>
                         <th className="py-2 pr-4">Victoires</th>
                         <th className="py-2 pr-4">Taux victoire</th>
-                        <th className="py-2">Évaluations</th>
+                        <th className="py-2">Ã‰valuations</th>
                       </tr>
                     </thead>
                     <tbody>
