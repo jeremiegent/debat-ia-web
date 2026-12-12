@@ -1,3 +1,5 @@
+"use client";
+
 import React from "react";
 
 function renderInlineFormatting(text: string): React.ReactNode[] {
