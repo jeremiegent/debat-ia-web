@@ -1,17 +1,24 @@
 "use client";
 
+import { useDbTranslations } from "@/lib/i18n-db";
+
+import { ArenaBackdrop } from "@/components/ArenaBackdrop";
+import { ArenaHeader } from "@/components/ArenaHeader";
 import { PageFooter } from "@/components/PageFooter";
+
+
+
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { UI_TEXT, type UiLang } from "@/lib/i18n";
-import { ArenaBackdrop } from "@/components/ArenaBackdrop";
 
 export default function ProfilPage() {
   const supabase = createClient();
 
-  const [uiLang, setUiLang] = useState<UiLang>("fr");
+  const [uiLang, setUiLang] = useState<string>("fr");
+  const { tr: trDb, availableLangs: dbLangs } = useDbTranslations(uiLang);
   const [geminiKey, setGeminiKey] = useState("");
   const [openrouterKey, setOpenrouterKey] = useState("");
   const [tokenBudget, setTokenBudget] = useState<number>(100000);
@@ -85,7 +92,7 @@ export default function ProfilPage() {
   }
 
   useEffect(() => {
-    const savedLang = localStorage.getItem("debat_ui_lang") as UiLang | null;
+    const savedLang = localStorage.getItem("debat_ui_lang") as string | null;
     if (savedLang && savedLang in UI_TEXT) {
       setUiLang(savedLang);
     }
@@ -120,7 +127,7 @@ export default function ProfilPage() {
     };
   }, []);
 
-  const t = UI_TEXT[uiLang];
+  const t = (((UI_TEXT as Record<string, any>)[uiLang]) ?? (UI_TEXT as Record<string, any>)["fr"] ?? Object.values(UI_TEXT as Record<string, any>)[0]);
   const tokensRemaining = Math.max(0, tokenBudget - tokensUsed);
 
   async function handleSaveAll(e: React.FormEvent) {
@@ -249,33 +256,13 @@ export default function ProfilPage() {
   return (
     <main className="relative min-h-screen bg-slate-950 text-slate-100 p-6 md:p-10">
       <ArenaBackdrop />
+      <ArenaHeader lang={uiLang} onLangChange={(next) => { const v = next as string; setUiLang(v); if (typeof window !== "undefined") window.localStorage.setItem("debat_ui_lang", v); }} />
       <div className="relative z-10 max-w-3xl mx-auto space-y-8">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-5">
           <div>
             <h1 className="text-2xl font-semibold">{t.profileTitle}</h1>
             <p className="text-sm text-slate-400 mt-1">
-              {userEmail ? `${t.connectedAs} ${userEmail}` : t.profileSubtitle}
             </p>
-          </div>
-          <div className="flex items-center gap-3">
-            <Link
-              href="/documentation"
-              className="text-xs text-slate-300 hover:text-white underline"
-            >
-              {t.docLink}
-            </Link>
-            <Link
-              href="/guide-cles"
-              className="text-xs text-indigo-400 hover:text-indigo-300 underline"
-            >
-              {t.guideShortLink}
-            </Link>
-            <Link
-              href="/"
-              className="rounded-lg border border-slate-700 bg-slate-900/90 px-3.5 py-1.5 text-sm text-slate-200 hover:bg-slate-800 transition"
-            >
-              {t.backToArena}
-            </Link>
           </div>
         </header>
 
@@ -327,20 +314,6 @@ export default function ProfilPage() {
           onSubmit={handleSaveAll}
           className="rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-6 space-y-5"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <h2 className="text-base font-semibold">{t.apiKeysTitle}</h2>
-              <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-emerald-950/60 text-emerald-300 border border-emerald-800/60">
-                {t.encryptionBadge}
-              </span>
-            </div>
-            <Link
-              href="/guide-cles"
-              className="text-xs text-indigo-400 hover:text-indigo-300 underline"
-            >
-              {t.guideShortLink}
-            </Link>
-          </div>
 
           <div>
             <label className="block text-xs text-slate-400 mb-1">
@@ -410,3 +383,13 @@ export default function ProfilPage() {
     </main>
   );
 }
+
+
+
+
+
+
+
+
+
+

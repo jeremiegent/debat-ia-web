@@ -1,12 +1,14 @@
 "use client";
 
+import { buildOrchestratorScoringPrompt, parseOrchestratorSharesFromText, persistDebateEvaluation } from "@/lib/scoring";
 import { PageFooter } from "@/components/PageFooter";
 
 import { FormattedLlmResponse } from "@/components/FormattedLlmResponse";
-import { useCallback, useEffect, useState } from "react";
+import { useRef,useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { UI_TEXT, type UiLang } from "@/lib/i18n";
+import { useDbTranslations } from "@/lib/i18n-db";
 import { computeArenaPoints } from "@/lib/scoring";
 import {
   KNOWLEDGE_TAXONOMY,
@@ -16,6 +18,7 @@ import {
   normalizeSubdomainId,
 } from "@/lib/taxonomy";
 import { ArenaBackdrop } from "@/components/ArenaBackdrop";
+import { ArenaHeader } from "@/components/ArenaHeader";
 import type { User } from "@supabase/supabase-js";
 interface DebateRecord {
   id: string;
@@ -78,148 +81,13 @@ interface EvaluationResultItem {
   judgeRationale?: string | null;
 }
 
-const SURPRISE_TOPICS_BY_LANG: Record<UiLang, string[]> = {
-  fr: [
-    "L'intelligence artificielle générale peut-elle posséder une conscience phénoménale ou seulement simuler ses comportements ?",
-    "Faut-il instaurer une taxe sur l'énergie consommée par les grands centres de données d'IA ?",
-    "La démocratie représentative est-elle mieux servie par le tirage au sort citoyen ou par l'élection classique ?",
-    "Les mathématiques sont-elles découvertes dans une réalité objective ou inventées par l'esprit humain ?",
-    "La préservation du patrimoine culturel doit-elle primer sur l'adaptation urbaine face au changement climatique ?",
-  ],
-  en: [
-    "Can artificial general intelligence possess genuine phenomenal consciousness, or only simulate its behavioral markers?",
-    "Should governments impose a dedicated energy levy on large-scale AI data centers?",
-    "Is representative democracy better served by sortition (citizens' assemblies) or traditional elections?",
-    "Are mathematical structures discovered in an objective realm or invented by human cognition?",
-    "Should cultural heritage preservation take priority over urban adaptation to climate change?",
-  ],
-  de: [
-    "Kann künstliche allgemeine Intelligenz echtes phänomenales Bewusstsein besitzen oder nur dessen Verhalten simulieren?",
-    "Sollte eine gezielte Energieabgabe auf große KI-Rechenzentren erhoben werden?",
-    "Dient die repräsentative Demokratie besser dem Losverfahren (Bürgerräten) oder klassischen Wahlen?",
-    "Werden mathematische Strukturen in einer objektiven Realität entdeckt oder vom menschlichen Geist erfunden?",
-    "Sollte der Schutz des kulturellen Erbes Vorrang vor der baulichen Anpassung an den Klimawandel haben?",
-  ],
-  es: [
-    "¿Puede la inteligencia artificial general poseer conciencia fenoménica real o solo simular sus conductas?",
-    "¿Debería aplicarse un gravamen energético específico a los grandes centros de datos de IA?",
-    "¿La democracia representativa funciona mejor mediante sorteo ciudadano o mediante elecciones tradicionales?",
-    "¿Las estructuras matemáticas se descubren en un plano objetivo o se inventan en la mente humana?",
-    "¿Debe primar la preservación del patrimonio cultural sobre la adaptación urbana al cambio climático?",
-  ],
-};
-
-const EXTRA_LABELS: Record<
-  UiLang,
-  {
-    surpriseBtn: string;
-    autoClassTitle: string;
-    autoClassHint: string;
-    taxonomyRefLabel: string;
-    orchestratorLabel: string;
-    orchModeAuto: string;
-    orchModeManual: string;
-    orchModelLabel: string;
-    refreshModelsBtn: string;
-    refreshingModelsBtn: string;
-    engineNoticeTitle: string;
-    persuasionTitle: string;
-    bestPersuasion: string;
-    persuasionScoreLabel: string;
-    winnerBadge: string;
-    classifyingProgress: string;
-    framingProgress: string;
-    scoringProgress: string;
-  }
-> = {
-  fr: {
-    surpriseBtn: "Surprends-moi !",
-    autoClassTitle: "Classification automatique par l'orchestrateur :",
-    autoClassHint: "Déterminée à partir de votre sujet au lancement",
-    taxonomyRefLabel: "Référentiel",
-    orchestratorLabel: "Orchestrateur",
-    orchModeAuto: "Automatique (dynamique)",
-    orchModeManual: "Choix manuel du LLM orchestrateur",
-    orchModelLabel: "Modèle orchestrateur",
-    refreshModelsBtn: "Actualiser modèles",
-    refreshingModelsBtn: "Actualisation...",
-    engineNoticeTitle: "Notification moteur / quota",
-    persuasionTitle: "Évaluation de force de persuasion (Duel)",
-    bestPersuasion: "Meilleure force de persuasion",
-    persuasionScoreLabel: "Force de persuasion",
-    winnerBadge: "Vainqueur",
-    classifyingProgress: "Classification par l'orchestrateur...",
-    framingProgress: "1 — Cadrage...",
-    scoringProgress: "& notation...",
-  },
-  en: {
-    surpriseBtn: "Surprise me!",
-    autoClassTitle: "Automatic classification by the orchestrator:",
-    autoClassHint: "Determined from your topic upon launch",
-    taxonomyRefLabel: "Taxonomy",
-    orchestratorLabel: "Orchestrator",
-    orchModeAuto: "Automatic (dynamic)",
-    orchModeManual: "Manual orchestrator LLM selection",
-    orchModelLabel: "Orchestrator model",
-    refreshModelsBtn: "Refresh models",
-    refreshingModelsBtn: "Refreshing...",
-    engineNoticeTitle: "Engine / quota notice",
-    persuasionTitle: "Persuasion strength evaluation (Duel)",
-    bestPersuasion: "Strongest persuasion",
-    persuasionScoreLabel: "Persuasion score",
-    winnerBadge: "Winner",
-    classifyingProgress: "Classifying with orchestrator...",
-    framingProgress: "1 — Framing...",
-    scoringProgress: "& scoring...",
-  },
-  de: {
-    surpriseBtn: "Überrasch mich!",
-    autoClassTitle: "Automatische Klassifizierung durch den Orchestrator:",
-    autoClassHint: "Wird beim Start aus Ihrem Thema bestimmt",
-    taxonomyRefLabel: "Referenzrahmen",
-    orchestratorLabel: "Orchestrator",
-    orchModeAuto: "Automatisch (dynamisch)",
-    orchModeManual: "Manuelle Auswahl des Orchestrator-LLM",
-    orchModelLabel: "Orchestrator-Modell",
-    refreshModelsBtn: "Modelle aktualisieren",
-    refreshingModelsBtn: "Aktualisiere...",
-    engineNoticeTitle: "Engine- / Kontingent-Hinweis",
-    persuasionTitle: "Bewertung der Überzeugungskraft (Duell)",
-    bestPersuasion: "Stärkste Überzeugungskraft",
-    persuasionScoreLabel: "Überzeugungskraft",
-    winnerBadge: "Sieger",
-    classifyingProgress: "Klassifizierung durch Orchestrator...",
-    framingProgress: "1 — Rahmung...",
-    scoringProgress: "& Bewertung...",
-  },
-  es: {
-    surpriseBtn: "¡Sorpréndeme!",
-    autoClassTitle: "Clasificación automática por el orquestador:",
-    autoClassHint: "Se determina a partir de tu tema al iniciar",
-    taxonomyRefLabel: "Referencia",
-    orchestratorLabel: "Orquestador",
-    orchModeAuto: "Automático (dinámico)",
-    orchModeManual: "Selección manual del LLM orquestador",
-    orchModelLabel: "Modelo orquestador",
-    refreshModelsBtn: "Actualizar modelos",
-    refreshingModelsBtn: "Actualizando...",
-    engineNoticeTitle: "Aviso de motor / cuota",
-    persuasionTitle: "Evaluación de fuerza de persuasión (Duelo)",
-    bestPersuasion: "Mayor fuerza de persuasión",
-    persuasionScoreLabel: "Fuerza de persuasión",
-    winnerBadge: "Ganador",
-    classifyingProgress: "Clasificando con el orquestador...",
-    framingProgress: "1 — Planteamiento...",
-    scoringProgress: "& puntuación...",
-  },
-};
-
 export default function HomePage() {
   const [supabase] = useState(() => createClient());
 
   const [uiLang, setUiLang] = useState<UiLang>("fr");
+  const { availableLangs: dbLangs, tr: trDb } = useDbTranslations(uiLang);
+  const tDb = (key: string, fallback: string): string => { const v = trDb(key); return v && v.trim().length > 0 ? v : fallback; };
   const t = UI_TEXT[uiLang];
-  const lx = EXTRA_LABELS[uiLang];
 
   const [user, setUser] = useState<User | null>(null);
   const [loadingAuth, setLoadingAuth] = useState(true);
@@ -253,8 +121,10 @@ export default function HomePage() {
 
   const [orchestratorSelectionMode, setOrchestratorSelectionMode] = useState<"auto" | "manual">("auto");
   const [orchestratorModel, setOrchestratorModel] = useState<string>("");
+  const [orchestratorModelUsed, setOrchestratorModelUsed] = useState<string | null>(null);
 
   const [modelSelectionMode, setModelSelectionMode] = useState<"auto" | "manual">("auto");
+  const [distinctLlmsOnly, setDistinctLlmsOnly] = useState<boolean>(true);
   const [selectedModels, setSelectedModels] = useState<string[]>([]);
   const [orchestratorTimeoutMs, setOrchestratorTimeoutMs] = useState<number>(25000);
   const [participantTimeoutMs, setParticipantTimeoutMs] = useState<number>(25000);
@@ -285,11 +155,185 @@ export default function HomePage() {
 
   const [history, setHistory] = useState<DebateRecord[]>([]);
 
+  // === SCORING_MODULE_START ===
+  const [lastPersuasionScores, setLastPersuasionScores] = useState<Array<{ model_id: string; persuasion_share: number; points_awarded: number; rationale?: string | null }>>([]);
+  const [scoringStatus, setScoringStatus] = useState<string>("");
+  const scoredSessionRef = useRef<string>("");
+
+  async function finalizeDebatePersuasionScoring(params: {
+    sessionKey: string;
+    topicText: string;
+    synthesisText: string;
+    participantIds: string[];
+    orchestratorId: string;
+    modeValue: "debate" | "duel" | "multi_duel";
+    distinctOnly: boolean;
+  }) {
+    if (!params.sessionKey || scoredSessionRef.current === params.sessionKey) return;
+    if (!params.participantIds || params.participantIds.length === 0) return;
+    scoredSessionRef.current = params.sessionKey;
+    setScoringStatus("scoring");
+
+    try {
+      const prompt = buildOrchestratorScoringPrompt({
+        topic: params.topicText,
+        synthesis: params.synthesisText,
+        participants: params.participantIds.map((mId) => ({
+          model_id: mId,
+          argumentsSummary: params.synthesisText || params.topicText,
+        })),
+        roundIndex: 1,
+      });
+      const evalLines: string[] = [];
+      if (Array.isArray(participants)) {
+        for (const p of participants) {
+          const m = typeof p.modelUsed === "string" ? p.modelUsed.trim() : "";
+          const sc = typeof p.persuasionScore === "number" ? p.persuasionScore : null;
+          if (m && sc !== null && Number.isFinite(sc) && sc > 0) {
+            evalLines.push(`${m}: ${sc} pts${p.judgeRationale ? ` - ${p.judgeRationale}` : ""}`);
+          }
+        }
+      }
+      if (evalLines.length === 0 && Array.isArray(dialogueEvaluations)) {
+        for (const ev of dialogueEvaluations) {
+          const m = typeof ev.model === "string" ? ev.model.trim() : "";
+          const sc = typeof ev.score === "number" ? ev.score : null;
+          if (m && sc !== null && Number.isFinite(sc) && sc > 0) {
+            evalLines.push(`${m}: ${sc} pts${ev.rationale ? ` - ${ev.rationale}` : ""}`);
+          }
+        }
+      }
+      const rawEvalText = evalLines.join("\n");
+
+      const parsedScores = parseOrchestratorSharesFromText(
+        rawEvalText,
+        params.participantIds,
+        1,
+        100
+      );
+
+      setLastPersuasionScores(
+        parsedScores.map((s) => ({
+          model_id: s.model_id,
+          persuasion_share: s.persuasion_share,
+          points_awarded: s.points_awarded,
+          rationale: s.rationale,
+        }))
+      );
+
+      const persisted = await persistDebateEvaluation(supabase, {
+        sessionKey: params.sessionKey,
+        mode: params.modeValue || "debate",
+        topic: params.topicText,
+        orchestratorModel: params.orchestratorId || "auto",
+        distinctModelsOnly: Boolean(params.distinctOnly),
+        totalPointsPool: 100,
+        synthesis: params.synthesisText,
+        scores: parsedScores.map((s) => ({
+          round_index: s.round_index,
+          role: "participant",
+          stance: s.stance ?? null,
+          model_id: s.model_id,
+          provider: s.provider ?? null,
+          persuasion_share: s.persuasion_share,
+          points_awarded: s.points_awarded,
+          rationale: s.rationale ?? null,
+        })),
+      });
+
+      if (persisted.ok) {
+        setScoringStatus("saved");
+      } else {
+        setScoringStatus("error");
+        const detail = persisted.error || "Echec persistance evaluation";
+        setErrorMsg((prev) => prev || `[Scoring RPC] ${detail}`);
+      }
+    } catch (err) {
+      setScoringStatus("error");
+      const detail = err instanceof Error ? err.message : String(err);
+      setErrorMsg((prev) => prev || `[Scoring] ${detail}`);
+    }
+  }
+
+  useEffect(() => {
+    const synthCandidate = typeof summary === "string" ? summary.trim() : "";
+    const modelIds: string[] = [];
+
+    if (Array.isArray(dialogueEntries) && dialogueEntries.length > 0) {
+      for (const d of dialogueEntries) {
+        const m = typeof d.modelUsed === "string" ? d.modelUsed.trim() : "";
+        if (m && m !== "auto..." && m !== "en attente..." && !modelIds.includes(m)) {
+          modelIds.push(m);
+        }
+      }
+    }
+    if (modelIds.length === 0 && Array.isArray(participants) && participants.length > 0) {
+      for (const p of participants) {
+        const m = typeof p.modelUsed === "string" ? p.modelUsed.trim() : "";
+        if (m && m !== "auto..." && m !== "en attente..." && !modelIds.includes(m)) {
+          modelIds.push(m);
+        }
+      }
+    }
+    if (modelIds.length === 0 && mode !== "dialogue" && Array.isArray(selectedModels)) {
+      const limitCount = Math.max(1, Number(participantCount) || 2);
+      for (const m of selectedModels.slice(0, limitCount)) {
+        if (typeof m === "string" && m.trim() && !modelIds.includes(m.trim())) {
+          modelIds.push(m.trim());
+        }
+      }
+    }
+
+    if (typeof window !== "undefined") {
+      (window as unknown as Record<string, unknown>).__triggerScoringTest = () => {
+        scoredSessionRef.current = "";
+        const fallbackModels = modelIds.length > 0 ? modelIds : ["meta/muse-ember-1.1:free", "liquid/lfm-3-1.7b:free"];
+        const fallbackSynth = synthCandidate || document.body.innerText.slice(-1200);
+        void finalizeDebatePersuasionScoring({
+          sessionKey: `manual-test::${Date.now()}`,
+          topicText: typeof topic === "string" && topic.trim() ? topic.trim() : "Session",
+          synthesisText: fallbackSynth,
+          participantIds: fallbackModels,
+          orchestratorId: typeof orchestratorModel === "string" && orchestratorModel.trim() ? orchestratorModel.trim() : "auto",
+          modeValue: "debate",
+          distinctOnly: distinctLlmsOnly,
+        });
+      };
+    }
+
+    if (running) return;
+    if (!synthCandidate || modelIds.length === 0) return;
+
+    const topicText = typeof topic === "string" && topic.trim() ? topic.trim() : "Session";
+    const sessionKey = `${topicText.slice(0, 80)}::${synthCandidate.length}::${modelIds.join(",")}`;
+    void finalizeDebatePersuasionScoring({
+      sessionKey,
+      topicText,
+      synthesisText: synthCandidate,
+      participantIds: modelIds,
+      orchestratorId: typeof orchestratorModel === "string" && orchestratorModel.trim() ? orchestratorModel.trim() : "auto",
+      modeValue: "debate",
+      distinctOnly: distinctLlmsOnly,
+    });
+  });
+  // === SCORING_MODULE_END ===
+
   function handleSurpriseMe() {
     setErrorMsg(null);
-    const poolTopics = SURPRISE_TOPICS_BY_LANG[uiLang] || SURPRISE_TOPICS_BY_LANG.fr;
+    const dbTopicKeys = [
+      "arena.surprise_topic_1",
+      "arena.surprise_topic_2",
+      "arena.surprise_topic_3",
+      "arena.surprise_topic_4",
+      "arena.surprise_topic_5",
+    ];
+    const poolTopics = dbTopicKeys
+      .map((k) => tDb(k, ""))
+      .filter((txt) => txt.trim().length > 0);
     const pickedTopic =
-      poolTopics[Math.floor(Math.random() * poolTopics.length)] || poolTopics[0];
+      poolTopics.length > 0
+        ? poolTopics[Math.floor(Math.random() * poolTopics.length)]
+        : tDb("arena.topic_placeholder", t.topicPlaceholder);
     const pickedMode: "debate" | "dialogue" =
       Math.random() < 0.45 ? "dialogue" : "debate";
     const pickedParticipants = 2 + Math.floor(Math.random() * 4);
@@ -337,14 +381,14 @@ export default function HomePage() {
         if (!res.ok) return;
         const rawBody = await res.text();
       if (!rawBody || !rawBody.trim()) {
-        setErrorMsg(`RÃ©ponse vide du serveur (HTTP ${res.status}) lors du chargement du dÃ©bat.`);
+        setErrorMsg(`Reponse vide du serveur (HTTP ${res.status}) lors du chargement du debat.`);
         return;
       }
       let data: Record<string, unknown>;
       try {
         data = JSON.parse(rawBody) as Record<string, unknown>;
       } catch {
-        setErrorMsg(`RÃ©ponse JSON invalide (HTTP ${res.status}) : ${rawBody.slice(0, 180)}`);
+        setErrorMsg(`Reponse JSON invalide (HTTP ${res.status}) : ${rawBody.slice(0, 180)}`);
         return;
       }
         const gList: string[] = Array.isArray(data.geminiModels)
@@ -478,6 +522,7 @@ export default function HomePage() {
       }
     });
 
+
     const { data: listener } = supabase.auth.onAuthStateChange(
       (_event, session) => {
         setUser(session?.user ?? null);
@@ -569,7 +614,7 @@ export default function HomePage() {
 
       const rawBody = await res.text();
       if (!rawBody || !rawBody.trim()) {
-        setErrorMsg(`RÃ©ponse vide du serveur (HTTP ${res.status}) lors du chargement du dÃ©bat.`);
+        setErrorMsg(`Reponse vide du serveur (HTTP ${res.status}) lors du chargement du debat.`);
         return;
       }
 
@@ -577,7 +622,7 @@ export default function HomePage() {
       try {
         data = JSON.parse(rawBody) as LoadDebateResponse;
       } catch {
-        setErrorMsg(`RÃ©ponse JSON invalide (HTTP ${res.status}) : ${rawBody.slice(0, 180)}`);
+        setErrorMsg(`Reponse JSON invalide (HTTP ${res.status}) : ${rawBody.slice(0, 180)}`);
         return;
       }
 
@@ -703,7 +748,7 @@ export default function HomePage() {
           Array.from(map.values()).sort((a, b) => a.index - b.index)
         );
       }
-    } catch (err: unknown) { const detail = err instanceof Error ? err.message : String(err ?? "Erreur inconnue"); setErrorMsg(`Erreur chargement dÃ©bat : ${detail}`); }
+    } catch (err: unknown) { const detail = err instanceof Error ? err.message : String(err ?? "Erreur inconnue"); setErrorMsg(`Erreur chargement du debat : ${detail}`); }
   }
 
   async function deleteDebate(debateId: string) {
@@ -729,7 +774,7 @@ export default function HomePage() {
           openrouterKey: openrouterKey.trim() || "placeholder",
         }),
       });
-      const data = (await (async () => { const __raw = await res.text(); if (!__raw || !__raw.trim()) throw new Error("RÃ©ponse vide du serveur (HTTP " + res.status + ")"); try { return JSON.parse(__raw); } catch { throw new Error("RÃ©ponse JSON invalide (HTTP " + res.status + ") : " + __raw.slice(0, 180)); } })());
+      const data = (await (async () => { const __raw = await res.text(); if (!__raw || !__raw.trim()) throw new Error("Reponse vide du serveur (HTTP " + res.status + ")"); try { return JSON.parse(__raw); } catch { throw new Error("Reponse JSON invalide (HTTP " + res.status + ") : " + __raw.slice(0, 180)); } })());
       if (!res.ok) {
         setErrorMsg(data.error || "Erreur lors de la suppression.");
         return;
@@ -748,7 +793,7 @@ export default function HomePage() {
         setSummary(null);
         setTopic("");
       }
-    } catch (err: unknown) { const detail = err instanceof Error ? err.message : String(err ?? "Erreur inconnue"); setErrorMsg(`Erreur chargement dÃ©bat : ${detail}`); }
+    } catch (err: unknown) { const detail = err instanceof Error ? err.message : String(err ?? "Erreur inconnue"); setErrorMsg(`Erreur chargement du debat : ${detail}`); }
   }
 
   async function signInWithGoogle() {
@@ -840,6 +885,7 @@ export default function HomePage() {
         orchestratorSelectionMode,
         orchestratorModel,
         modelSelectionMode,
+        distinctLlmsOnly,
         selectedModels: selectedModels.slice(
           0,
           mode === "dialogue" ? 2 : participantCount
@@ -849,7 +895,7 @@ export default function HomePage() {
         ...extra,
       }),
     });
-    const data = (await (async () => { const __raw = await res.text(); if (!__raw || !__raw.trim()) throw new Error("RÃ©ponse vide du serveur (HTTP " + res.status + ")"); try { return JSON.parse(__raw); } catch { throw new Error("RÃ©ponse JSON invalide (HTTP " + res.status + ") : " + __raw.slice(0, 180)); } })());
+    const data = (await (async () => { const __raw = await res.text(); if (!__raw || !__raw.trim()) throw new Error("Reponse vide du serveur (HTTP " + res.status + ")"); try { return JSON.parse(__raw); } catch { throw new Error("Reponse JSON invalide (HTTP " + res.status + ") : " + __raw.slice(0, 180)); } })());
     if (!res.ok) {
       throw new Error(data.error || `Erreur à l'étape ${step}`);
     }
@@ -930,14 +976,14 @@ export default function HomePage() {
 
     setRunning(true);
     try {
-      setProgressLabel(lx.classifyingProgress);
+      setProgressLabel(tDb("arena.classifying_progress", "Classification par l'orchestrateur..."));
       const classRes = await callStep(accessToken, "classify", {});
       const domId: string = classRes.domainId;
       const subId: string = classRes.subdomainId;
       setClassifiedDomainId(domId);
       setClassifiedSubdomainId(subId);
 
-      setProgressLabel(lx.framingProgress);
+      setProgressLabel(tDb("arena.framing_progress", "1 â€” Cadrage..."));
       const { debateId } = await callStep(accessToken, "create", {
         domainId: domId,
         subdomainId: subId,
@@ -951,6 +997,7 @@ export default function HomePage() {
       });
       const framingText: string = framingRes.framing;
       setFraming(framingText);
+      if (typeof framingRes.orchestratorModelUsed === "string" && framingRes.orchestratorModelUsed.trim()) { setOrchestratorModelUsed(framingRes.orchestratorModelUsed.trim()); }
       setFramingTokens(framingRes.tokensUsed ?? null);
       loadHistory();
 
@@ -998,7 +1045,7 @@ export default function HomePage() {
           };
         });
 
-        setProgressLabel(`${t.summaryTitle} ${lx.scoringProgress}`);
+        setProgressLabel(`${t.summaryTitle} ${tDb("arena.scoring_progress", "& notation...")}`);
         const sumRes = await callStep(accessToken, "summary", {
           debateId,
           domainId: domId,
@@ -1013,6 +1060,7 @@ export default function HomePage() {
           },
         });
         setSummary(sumRes.summary);
+        if (typeof sumRes.orchestratorModelUsed === "string" && sumRes.orchestratorModelUsed.trim()) { setOrchestratorModelUsed(sumRes.orchestratorModelUsed.trim()); }
         setSummaryTokens(sumRes.tokensUsed ?? null);
         applyEvaluationsToState(sumRes.evaluations ?? []);
       } else {
@@ -1145,7 +1193,7 @@ export default function HomePage() {
           };
         });
 
-        setProgressLabel(`${t.summaryTitle} ${lx.scoringProgress}`);
+        setProgressLabel(`${t.summaryTitle} ${tDb("arena.scoring_progress", "& notation...")}`);
         const sumRes = await callStep(accessToken, "summary", {
           debateId,
           domainId: domId,
@@ -1159,6 +1207,7 @@ export default function HomePage() {
           },
         });
         setSummary(sumRes.summary);
+        if (typeof sumRes.orchestratorModelUsed === "string" && sumRes.orchestratorModelUsed.trim()) { setOrchestratorModelUsed(sumRes.orchestratorModelUsed.trim()); }
         setSummaryTokens(sumRes.tokensUsed ?? null);
         applyEvaluationsToState(sumRes.evaluations ?? []);
       }
@@ -1196,7 +1245,7 @@ export default function HomePage() {
   const langSwitcher = (
     <div className="flex items-center gap-2">
       <label htmlFor="uiLangSelect" className="text-xs text-slate-400">
-        {t.uiLangLabel}
+        {tDb("nav.language", t.uiLangLabel)}
       </label>
       <select
         id="uiLangSelect"
@@ -1204,16 +1253,25 @@ export default function HomePage() {
         onChange={(e) => handleLangChange(e.target.value as UiLang)}
         className="rounded-lg bg-slate-900/90 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
       >
-        <option value="fr">Français</option>
-        <option value="en">English</option>
-        <option value="es">Español</option>
+        {dbLangs.length > 0 ? (
+          dbLangs.map((item) => (
+            <option key={item.code} value={item.code}>
+              {item.label}
+            </option>
+          ))
+        ) : (
+          <>
+            <option value="fr">FR</option>
+            <option value="en">EN</option>
+          </>
+        )}
       </select>
     </div>
   );
 
   if (loadingAuth) {
     return (
-      <main className="relative min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
+      <main className="relative min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between p-6">
         <ArenaBackdrop />
         <p className="relative z-10 text-slate-400">...</p>
         <PageFooter pageKey="home" lang={uiLang} />
@@ -1223,9 +1281,10 @@ export default function HomePage() {
 
   if (!user) {
     return (
-      <main className="relative min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
+      <main className="relative min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between p-6">
         <ArenaBackdrop />
-        <div className="relative z-10 w-full max-w-md rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-6 space-y-6">
+        <div className="my-auto flex w-full justify-center py-6">
+          <div className="relative z-10 w-full max-w-md rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-6 space-y-6">
           <div className="flex items-start justify-between gap-2">
             <div>
               <h1 className="text-2xl font-semibold">AI Arena</h1>
@@ -1252,16 +1311,14 @@ export default function HomePage() {
                     placeholder={t.emailPlaceholder}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="w-full rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 text-sm"
-                  />
+                    className="w-full rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 text-sm" autoComplete="username" />
                   <input
                     type="password"
                     required
                     placeholder={t.passwordPlaceholder}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 text-sm"
-                  />
+                    className="w-full rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 text-sm" autoComplete="current-password" />
                   <div className="flex justify-end">
                     <button
                       type="button"
@@ -1304,8 +1361,7 @@ export default function HomePage() {
                   placeholder={t.emailPlaceholder}
                   value={resetEmail}
                   onChange={(e) => setResetEmail(e.target.value)}
-                  className="w-full rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 text-sm"
-                />
+                  className="w-full rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 text-sm" autoComplete="username" />
                 <div className="flex gap-2">
                   <button
                     type="submit"
@@ -1335,66 +1391,45 @@ export default function HomePage() {
             </p>
           )}
         </div>
+        </div>
         <PageFooter pageKey="home" lang={uiLang} />
       </main>
     );
   }
 
+
+
   return (
     <main className="relative min-h-screen bg-slate-950 text-slate-100 p-6 md:p-10">
       <ArenaBackdrop />
       <div className="relative z-10 max-w-6xl mx-auto space-y-8">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-5">
-          <div>
-            <h1 className="text-2xl font-semibold">AI Arena</h1>
-            <p className="text-sm text-slate-400">
-              {t.connectedAs} {user.email}
-            </p>
+                <ArenaHeader
+          lang={uiLang}
+          onLangChange={(next) => handleLangChange(next as UiLang)}
+        />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="rounded-lg border border-slate-800 bg-slate-900/90 backdrop-blur-sm px-3 py-1.5 text-xs text-slate-300">
+            {tDb("arena.tokens_remaining", t.tokensRemainingLabel)}:{" "}
+            <strong className="text-emerald-400">
+              {tokensRemaining.toLocaleString()}
+            </strong>{" "}
+            <span className="text-slate-500">
+              ({tokensUsed.toLocaleString()} {tDb("arena.tokens_used", t.tokensUsedLabel).toLowerCase()})
+            </span>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="rounded-lg border border-slate-800 bg-slate-900/90 backdrop-blur-sm px-3 py-1.5 text-xs text-slate-300">
-              {t.tokensRemainingLabel}:{" "}
-              <strong className="text-emerald-400">
-                {tokensRemaining.toLocaleString()}
-              </strong>{" "}
-              <span className="text-slate-500">
-                ({tokensUsed.toLocaleString()} {t.tokensUsedLabel.toLowerCase()})
-              </span>
-            </div>
-            {langSwitcher}
-            <Link
-              className="rounded-lg border border-amber-600/60 bg-amber-950/50 px-3.5 py-1.5 text-sm text-amber-300 hover:bg-amber-900/60 transition"
-              href="/hall-of-fame"
-            >
-              Hall of Fame
-            </Link>
-            <Link
-              className="rounded-lg border border-slate-700 bg-slate-900/90 px-3.5 py-1.5 text-sm text-slate-200 hover:bg-slate-800 transition"
-              href="/documentation"
-            >
-              {t.docLink}
-            </Link>
-            <Link
-              className="rounded-lg border border-indigo-700/60 bg-indigo-950/60 px-3.5 py-1.5 text-sm text-indigo-300 hover:bg-indigo-900/60 transition"
-              href="/profil"
-            >
-              {t.profileLink}
-            </Link>
-            <button
-              onClick={signOut}
-              className="rounded-lg border border-slate-700 bg-slate-900/90 px-3.5 py-1.5 text-sm text-slate-300 hover:bg-slate-800 cursor-pointer"
-            >
-              {t.logout}
-            </button>
-          </div>
-        </header>
+          {scoringStatus && (
+            <span className="rounded-lg border border-indigo-700/50 bg-indigo-950/40 px-3 py-1.5 text-xs text-indigo-200">
+              {tDb("arena.scoring_status", "Scoring")} : {scoringStatus}
+            </span>
+          )}
+        </div>
 
         <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="space-y-6">
             <div className="rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-5 space-y-3">
-              <h2 className="font-medium text-base">{t.historyTitle}</h2>
+              <h2 className="font-medium text-base">{tDb("arena.history_title", t.historyTitle)}</h2>
               {history.length === 0 ? (
-                <p className="text-xs text-slate-400">{t.noHistory}</p>
+                <p className="text-xs text-slate-400">{tDb("arena.no_history", t.noHistory)}</p>
               ) : (
                 <ul className="space-y-2">
                   {history.map((item) => {
@@ -1457,7 +1492,7 @@ export default function HomePage() {
               className="rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-5 space-y-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-medium text-base">{t.newTopicTitle}</h2>
+                <h2 className="font-medium text-base">{tDb("arena.new_topic_title", t.newTopicTitle)}</h2>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
@@ -1465,10 +1500,10 @@ export default function HomePage() {
                     disabled={running}
                     className="rounded-lg border border-amber-500/60 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 px-3 py-1 text-xs font-medium disabled:opacity-50 transition cursor-pointer"
                   >
-                    {lx.surpriseBtn}
+                    {tDb("arena.surprise_me", "Surprends-moi !")}
                   </button>
                   <label htmlFor="modeSelect" className="text-xs text-slate-400">
-                    {t.modeLabel}
+                    {tDb("arena.mode_label", t.modeLabel)}
                   </label>
                   <select
                     id="modeSelect"
@@ -1477,8 +1512,8 @@ export default function HomePage() {
                     disabled={running}
                     className="rounded-lg bg-slate-950/90 border border-slate-700 px-2.5 py-1 text-xs text-slate-100"
                   >
-                    <option value="debate">{t.modeDebate}</option>
-                    <option value="dialogue">{t.modeDialogue}</option>
+                    <option value="debate">{tDb("arena.mode_debate", t.modeDebate)}</option>
+                    <option value="dialogue">{tDb("arena.mode_dialogue", t.modeDialogue)}</option>
                   </select>
                 </div>
               </div>
@@ -1487,13 +1522,13 @@ export default function HomePage() {
                 rows={3}
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
-                placeholder={t.topicPlaceholder}
+                placeholder={tDb("arena.topic_placeholder", t.topicPlaceholder)}
                 className="w-full rounded-lg bg-slate-950/90 border border-slate-800 p-3 text-sm"
               />
 
               <div className="rounded-lg border border-slate-800/90 bg-slate-950/70 p-3 text-xs space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-slate-400">{lx.autoClassTitle}</span>
+                  <span className="text-slate-400">{tDb("arena.auto_classification_title", "Classification automatique par l'orchestrateur :")}</span>
                   {classifiedDomainId && classifiedSubdomainId ? (
                     <span className="font-medium text-indigo-300">
                       {getDomainLabel(classifiedDomainId)} ·{" "}
@@ -1504,12 +1539,12 @@ export default function HomePage() {
                     </span>
                   ) : (
                     <span className="text-slate-500 italic">
-                      {lx.autoClassHint}
+                      {tDb("arena.auto_classification_hint", "DÃ©terminÃ©e Ã  partir de votre sujet au lancement")}
                     </span>
                   )}
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  {lx.taxonomyRefLabel} ({KNOWLEDGE_TAXONOMY.length}) :{" "}
+                  {tDb("arena.taxonomy_ref", "Referentiel")} ({KNOWLEDGE_TAXONOMY.length}) :{" "}
                   {KNOWLEDGE_TAXONOMY.map((d) => d.label).join(" · ")}
                 </p>
               </div>
@@ -1521,7 +1556,7 @@ export default function HomePage() {
                       htmlFor="participantCount"
                       className="block text-xs text-slate-400 mb-1"
                     >
-                      {t.participantsLabel}
+                      {tDb("arena.participants_label", t.participantsLabel)}
                     </label>
                     <select
                       id="participantCount"
@@ -1543,7 +1578,7 @@ export default function HomePage() {
                       htmlFor="challengeCount"
                       className="block text-xs text-slate-400 mb-1"
                     >
-                      {t.challengesLabel}
+                      {tDb("arena.challenges_label", t.challengesLabel)}
                     </label>
                     <select
                       id="challengeCount"
@@ -1566,7 +1601,7 @@ export default function HomePage() {
                     htmlFor="dialogueTurns"
                     className="block text-xs text-slate-400 mb-1"
                   >
-                    {t.dialogueTurnsLabel}
+                    {tDb("arena.dialogue_turns_label", t.dialogueTurnsLabel)}
                   </label>
                   <select
                     id="dialogueTurns"
@@ -1590,7 +1625,7 @@ export default function HomePage() {
                     htmlFor="orchTimeout"
                     className="block text-xs text-slate-400 mb-1"
                   >
-                    {t.orchestratorTimeoutLabel}
+                    {tDb("arena.orchestrator_timeout_label", t.orchestratorTimeoutLabel)}
                   </label>
                   <select
                     id="orchTimeout"
@@ -1611,7 +1646,7 @@ export default function HomePage() {
                     htmlFor="partTimeout"
                     className="block text-xs text-slate-400 mb-1"
                   >
-                    {t.participantTimeoutLabel}
+                    {tDb("arena.participant_timeout_label", t.participantTimeoutLabel)}
                   </label>
                   <select
                     id="partTimeout"
@@ -1634,7 +1669,7 @@ export default function HomePage() {
                     htmlFor="orchModeSelect"
                     className="block text-xs text-slate-400 mb-1"
                   >
-                    {lx.orchestratorLabel}
+                    {tDb("arena.orchestrator_label", "Orchestrateur")}
                   </label>
                   <select
                     id="orchModeSelect"
@@ -1647,8 +1682,8 @@ export default function HomePage() {
                     disabled={running}
                     className="w-full rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 text-xs text-slate-100"
                   >
-                    <option value="auto">{lx.orchModeAuto}</option>
-                    <option value="manual">{lx.orchModeManual}</option>
+                    <option value="auto">{tDb("arena.orch_mode_auto", "Automatique (dynamique)")}</option>
+                    <option value="manual">{tDb("arena.orch_mode_manual", "Choix manuel du LLM orchestrateur")}</option>
                   </select>
                 </div>
 
@@ -1658,7 +1693,7 @@ export default function HomePage() {
                       htmlFor="orchModelSelect"
                       className="block text-xs text-slate-400 mb-1"
                     >
-                      {lx.orchModelLabel}
+                      {tDb("arena.orch_model_label", "Modele orchestrateur")}
                     </label>
                     <select
                       id="orchModelSelect"
@@ -1680,7 +1715,7 @@ export default function HomePage() {
               <div className="space-y-2.5 border-t border-slate-800/80 pt-3">
                 <div className="flex items-center justify-between gap-2">
                   <label htmlFor="modelMode" className="block text-xs text-slate-400">
-                    {t.modelModeLabel}
+                    {tDb("arena.model_mode_label", t.modelModeLabel)}
                   </label>
                   <button
                     type="button"
@@ -1688,7 +1723,7 @@ export default function HomePage() {
                     onClick={() => refreshLiveModels()}
                     className="text-[11px] text-indigo-400 hover:text-indigo-300 underline disabled:opacity-50 cursor-pointer"
                   >
-                    {loadingModels ? lx.refreshingModelsBtn : lx.refreshModelsBtn}
+                    {loadingModels ? tDb("arena.refreshing_models", "Actualisation...") : tDb("arena.refresh_models", "Actualiser modeles")}
                   </button>
                 </div>
                 <select
@@ -1700,9 +1735,25 @@ export default function HomePage() {
                   disabled={running}
                   className="w-full rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 text-xs text-slate-100"
                 >
-                  <option value="auto">{t.modelModeAuto}</option>
-                  <option value="manual">{t.modelModeManual}</option>
+                  <option value="auto">{tDb("arena.model_mode_auto", t.modelModeAuto)}</option>
+                  <option value="manual">{tDb("arena.model_mode_manual", t.modelModeManual)}</option>
                 </select>
+
+                {modelSelectionMode === "auto" && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <input
+                      id="distinctLlmsOnly"
+                      type="checkbox"
+                      checked={distinctLlmsOnly}
+                      onChange={(e) => setDistinctLlmsOnly(e.target.checked)}
+                      disabled={running}
+                      className="h-4 w-4 rounded border-slate-700 bg-slate-950 text-indigo-600"
+                    />
+                    <label htmlFor="distinctLlmsOnly" className="text-xs text-slate-300 cursor-pointer">
+                      {tDb("arena.distinct_llms_label", "LLMs distincts")}
+                    </label>
+                  </div>
+                )}
 
                 {modelSelectionMode === "manual" && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
@@ -1755,7 +1806,7 @@ export default function HomePage() {
               {engineNotice && (
                 <div className="rounded-xl border border-amber-700/60 bg-amber-950/30 p-3.5 text-xs text-amber-200 space-y-1">
                   <p className="font-semibold text-amber-300">
-                    {lx.engineNoticeTitle}
+                    {tDb("arena.engine_notice_title", "Notification moteur / quota")}
                   </p>
                   <p>{engineNotice}</p>
                 </div>
@@ -1771,9 +1822,16 @@ export default function HomePage() {
             {framing && (
               <div className="rounded-xl border border-indigo-900/60 bg-slate-900/90 backdrop-blur-sm p-5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-xs uppercase tracking-wider text-indigo-400 font-semibold">
-                    {t.framingTitle}
-                  </h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-xs uppercase tracking-wider text-indigo-400 font-semibold">
+                      {t.framingTitle}
+                    </h3>
+                    {orchestratorModelUsed && (
+                      <span className="rounded bg-indigo-950/80 border border-indigo-700/50 px-2 py-0.5 font-mono text-[11px] text-indigo-200">
+                        {orchestratorModelUsed}
+                      </span>
+                    )}
+                  </div>
                   {framingTokens !== null && (
                     <span className="text-[11px] text-slate-400">
                       {t.tokensCallBadge(framingTokens)}
@@ -1810,7 +1868,7 @@ export default function HomePage() {
             {dialogueEvaluations.length > 0 && (
               <div className="rounded-xl border border-amber-800/50 bg-slate-900/90 backdrop-blur-sm p-5 space-y-3">
                 <h3 className="text-xs uppercase tracking-wider text-amber-300 font-semibold">
-                  {lx.persuasionTitle}
+                  {tDb("arena.persuasion_title", "Evaluation de force de persuasion")}
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {dialogueEvaluations.map((ev, i) => (
@@ -1828,7 +1886,7 @@ export default function HomePage() {
                       </div>
                       {ev.isWinner && (
                         <p className="text-[11px] text-amber-300 font-medium">
-                          {lx.bestPersuasion}
+                          {tDb("arena.best_persuasion", "Meilleure force de persuasion")}
                         </p>
                       )}
                       {ev.rationale && (
@@ -1900,11 +1958,11 @@ export default function HomePage() {
                         <div className="border-t border-slate-800 pt-2.5 space-y-1 text-xs">
                           <div className="flex items-center justify-between">
                             <span className="text-amber-300 font-semibold">
-                              {lx.persuasionScoreLabel} : {card.persuasionScore.toFixed(1)} / 100
+                              {tDb("arena.persuasion_score", "Force de persuasion")} : {card.persuasionScore.toFixed(1)} / 100
                             </span>
                             {card.isWinner && (
                               <span className="rounded bg-amber-500/20 border border-amber-500/50 px-1.5 py-0.5 text-[10px] text-amber-300">
-                                {lx.winnerBadge}
+                                {tDb("arena.winner_badge", "Vainqueur")}
                               </span>
                             )}
                           </div>
@@ -1935,12 +1993,47 @@ export default function HomePage() {
               </div>
             )}
 
+            {lastPersuasionScores.length > 0 && (
+              <div className="rounded-xl border border-amber-800/50 bg-slate-900/90 backdrop-blur-sm p-5 space-y-3">
+                <h3 className="text-xs uppercase tracking-wider text-amber-300 font-semibold">
+                  {tDb("arena.persuasion_title", "Evaluation de force de persuasion")}
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {lastPersuasionScores.map((sc, idx) => (
+                    <div
+                      key={`${sc.model_id}-${idx}`}
+                      className="rounded-lg border border-slate-800 bg-slate-950/90 p-3 space-y-1 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-emerald-300 break-all">
+                          {sc.model_id}
+                        </span>
+                        <span className="font-semibold text-amber-300 shrink-0">
+                          {sc.points_awarded} pts ({sc.persuasion_share.toFixed(1)}%)
+                        </span>
+                      </div>
+                      {sc.rationale && (
+                        <p className="text-slate-300">{sc.rationale}</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {summary && (
               <div className="rounded-xl border border-emerald-900/60 bg-slate-900/90 backdrop-blur-sm p-5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-xs uppercase tracking-wider text-emerald-400 font-semibold">
-                    {t.summaryTitle}
-                  </h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-xs uppercase tracking-wider text-emerald-400 font-semibold">
+                      {t.summaryTitle}
+                    </h3>
+                    {orchestratorModelUsed && (
+                      <span className="rounded bg-emerald-950/80 border border-emerald-700/50 px-2 py-0.5 font-mono text-[11px] text-emerald-200">
+                        {orchestratorModelUsed}
+                      </span>
+                    )}
+                  </div>
                   {summaryTokens !== null && (
                     <span className="text-[11px] text-slate-400">
                       {t.tokensCallBadge(summaryTokens)}
@@ -1957,4 +2050,3 @@ export default function HomePage() {
     </main>
   );
 }
-

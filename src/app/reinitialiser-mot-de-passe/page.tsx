@@ -1,6 +1,13 @@
 "use client";
 
+import { useDbTranslations } from "@/lib/i18n-db";
+
+import { ArenaBackdrop } from "@/components/ArenaBackdrop";
+import { ArenaHeader } from "@/components/ArenaHeader";
 import { PageFooter } from "@/components/PageFooter";
+
+
+
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -10,7 +17,8 @@ import { UI_TEXT, type UiLang } from "@/lib/i18n";
 export default function ResetPasswordPage() {
   const supabase = createClient();
 
-  const [uiLang, setUiLang] = useState<UiLang>("fr");
+  const [uiLang, setUiLang] = useState<string>("fr");
+  const { tr: trDb, availableLangs: dbLangs } = useDbTranslations(uiLang);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [readyForReset, setReadyForReset] = useState(false);
@@ -19,10 +27,10 @@ export default function ResetPasswordPage() {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const t = UI_TEXT[uiLang];
+  const t = (((UI_TEXT as Record<string, any>)[uiLang]) ?? (UI_TEXT as Record<string, any>)["fr"] ?? Object.values(UI_TEXT as Record<string, any>)[0]);
 
   useEffect(() => {
-    const savedLang = localStorage.getItem("debat_ui_lang") as UiLang | null;
+    const savedLang = localStorage.getItem("debat_ui_lang") as string | null;
     if (savedLang && savedLang in UI_TEXT) {
       setUiLang(savedLang);
     }
@@ -80,6 +88,8 @@ export default function ResetPasswordPage() {
 
   return (
     <main className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
+      <ArenaBackdrop />
+      <ArenaHeader lang={uiLang} onLangChange={(next) => { const v = next as string; setUiLang(v); if (typeof window !== "undefined") window.localStorage.setItem("debat_ui_lang", v); }} />
       <div className="w-full max-w-md rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-6">
         <div className="flex items-start justify-between gap-2">
           <div>
@@ -180,3 +190,10 @@ export default function ResetPasswordPage() {
     </main>
   );
 }
+
+
+
+
+
+
+

@@ -356,6 +356,7 @@ export async function POST(req: Request) {
       orchestratorSelectionMode,
       orchestratorModel,
       modelSelectionMode,
+      distinctLlmsOnly,
       selectedModels,
       orchestratorTimeoutMs,
       participantTimeoutMs,
@@ -491,9 +492,10 @@ export async function POST(req: Request) {
     const langRule =
       "CRITICAL LANGUAGE RULE: Write your entire response strictly in the exact same language as the user's topic / problem statement. Never switch languages.";
 
+    const enforceDistinct = !isManual && Boolean(distinctLlmsOnly);
     const liveFreePool = isManual
       ? []
-      : await discoverLiveOpenRouterFreeModels(openrouterKey, count);
+      : await discoverLiveOpenRouterFreeModels(openrouterKey, Math.max(count + 2, 6));
 
     const resolvedModels: string[] =
       isManual && Array.isArray(selectedModels)
@@ -502,10 +504,25 @@ export async function POST(req: Request) {
               ? selectedModels[i].trim()
               : "openrouter/free"
           )
-        : Array.from(
-            { length: count },
-            (_, i) => liveFreePool[i % liveFreePool.length] || "openrouter/free"
-          );
+        : (() => {
+            if (!enforceDistinct || liveFreePool.length === 0) {
+              return Array.from(
+                { length: count },
+                (_, i) => liveFreePool[i % liveFreePool.length] || "openrouter/free"
+              );
+            }
+            const chosen: string[] = [];
+            for (const candidate of liveFreePool) {
+              if (!chosen.includes(candidate)) {
+                chosen.push(candidate);
+              }
+              if (chosen.length === count) break;
+            }
+            while (chosen.length < count) {
+              chosen.push(liveFreePool[chosen.length % liveFreePool.length] || "openrouter/free");
+            }
+            return chosen;
+          })();
 
     const activeParticipants = Array.from({ length: count }, (_, idx) => ({
       id: resolvedModels[idx] || "openrouter/free",
@@ -598,7 +615,11 @@ export async function POST(req: Request) {
         }
       }
 
-      const geminiModels = await getGeminiModels();
+      const usedModelsSet = new Set(resolvedModels.map((m) => m.trim()));
+      const geminiModelsAll = await getGeminiModels();
+      const geminiModels = enforceDistinct
+        ? geminiModelsAll.filter((m) => !usedModelsSet.has(m) && !usedModelsSet.has(`google/${m}`))
+        : geminiModelsAll;
       let geminiHitQuota = false;
       let lastGeminiErr = "";
 
@@ -631,7 +652,11 @@ export async function POST(req: Request) {
       try {
         const fallback = await withTimeout(
           openrouter.chat.completions.create({
-            model: "openrouter/free",
+            model: (() => {
+              if (!enforceDistinct) return "openrouter/free";
+              const unused = liveFreePool.find((m) => !usedModelsSet.has(m));
+              return unused || "openrouter/free";
+            })(),
             messages: [{ role: "user", content: prompt }],
           }),
           orchTimeout,
@@ -738,7 +763,11 @@ export async function POST(req: Request) {
       }
 
       if (hitDailyLimit) {
-        const geminiModels = await getGeminiModels();
+        const usedModelsSet = new Set(resolvedModels.map((m) => m.trim()));
+      const geminiModelsAll = await getGeminiModels();
+      const geminiModels = enforceDistinct
+        ? geminiModelsAll.filter((m) => !usedModelsSet.has(m) && !usedModelsSet.has(`google/${m}`))
+        : geminiModelsAll;
         for (const gModel of geminiModels) {
           try {
             const geminiFallback = await withTimeout(
@@ -1133,6 +1162,8 @@ ${contributions
         const rowsToInsert = scoredRows.map((row) => ({
           debate_id: debateId,
           user_id: user.id,
+          domain: getDomainLabel(resolvedDomainId),
+          subdomain: getSubdomainLabel(resolvedDomainId, resolvedSubdomainId),
           domain_id: resolvedDomainId,
           subdomain_id: resolvedSubdomainId,
           mode: isDialogueMode ? "dialogue" : "debate",
@@ -1148,6 +1179,11 @@ ${contributions
         const { error: evalInsertErr } = await supabase
           .from("debate_evaluations")
           .insert(rowsToInsert);
+
+        if (evalInsertErr) {
+          const errDetail = `Erreur insertion debate_evaluations : ${evalInsertErr.message}`;
+          combinedNotice = combinedNotice ? `${combinedNotice} | ${errDetail}` : errDetail;
+        }
 
         if (!evalInsertErr) {
           for (const r of rowsToInsert) {

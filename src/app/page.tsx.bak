@@ -1,0 +1,792 @@
+"use client";
+
+import { useRef } from "react";
+import { useDbTranslations } from "@/lib/i18n-db";
+import { buildOrchestratorScoringPrompt, buildThreeWayMultiDuelSchedule, normalizePersuasionShares, parseOrchestratorSharesFromText, persistDebateEvaluation, selectParticipants } from "@/lib/scoring";
+
+import { ArenaBackdrop } from "@/components/ArenaBackdrop";
+import { ArenaHeader } from "@/components/ArenaHeader";
+import { PageFooter } from "@/components/PageFooter";
+
+
+
+
+import { FormattedLlmResponse } from "@/components/FormattedLlmResponse";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/client";
+import { UI_TEXT, type UiLang } from "@/lib/i18n";
+import { computeArenaPoints } from "@/lib/scoring";
+import {
+  KNOWLEDGE_TAXONOMY,
+  getDomainLabel,
+  getSubdomainLabel,
+  normalizeDomainId,
+  normalizeSubdomainId,
+} from "@/lib/taxonomy";
+import type { User } from "@supabase/supabase-js";
+interface DebateRecord {
+  id: string;
+  topic: string;
+  domain?: string | null;
+  subdomain?: string | null;
+  domain_id?: string | null;
+  subdomain_id?: string | null;
+  orchestrator_model?: string | null;
+  mode?: "debate" | "dialogue";
+  status: string;
+  consensus_summary: string | null;
+  created_at: string;
+}
+
+interface ParticipantCard {
+  index: number;
+  label: string;
+  modelUsed: string;
+  turn1: string | null;
+  turn1Tokens: number | null;
+  turn2: string | null;
+  turn2Tokens: number | null;
+  persuasionScore: number | null;
+  pointsEarned: number | null;
+  isWinner: boolean;
+  judgeRationale: string | null;
+  loading: boolean;
+}
+
+interface DialogueEntry {
+  id: string;
+  round: number;
+  participantIndex: number;
+  speaker: string;
+  modelUsed: string;
+  text: string;
+  tokensUsed: number;
+}
+
+interface StoredMessage {
+  id: string;
+  round_number: number;
+  speaker_role: string;
+  model_used: string;
+  content: string;
+}
+
+interface EvaluationResultItem {
+  participantIndex?: number;
+  participant_model: string;
+  participant_label?: string;
+  participantLabel?: string;
+  persuasion_score?: number;
+  persuasionScore?: number;
+  pointsEarned?: number;
+  is_winner?: boolean;
+  isWinner?: boolean;
+  judge_rationale?: string | null;
+  judgeRationale?: string | null;
+}
+
+const SURPRISE_TOPICS_BY_LANG: Record<UiLang, string[]> = {
+  fr: [
+    "L'intelligence artificielle générale peut-elle posséder une conscience phénoménale ou seulement simuler ses comportements ?",
+    "Faut-il instaurer une taxe sur l'énergie consommée par les grands centres de données d'IA ?",
+    "La démocratie représentative est-elle mieux servie par le tirage au sort citoyen ou par l'élection classique ?",
+    "Les mathématiques sont-elles découvertes dans une réalité objective ou inventées par l'esprit humain ?",
+    "La préservation du patrimoine culturel doit-elle primer sur l'adaptation urbaine face au changement climatique ?",
+  ],
+  en: [
+    "Can artificial general intelligence possess genuine phenomenal consciousness, or only simulate its behavioral markers?",
+    "Should governments impose a dedicated energy levy on large-scale AI data centers?",
+    "Is representative democracy better served by sortition (citizens' assemblies) or traditional elections?",
+    "Are mathematical structures discovered in an objective realm or invented by human cognition?",
+    "Should cultural heritage preservation take priority over urban adaptation to climate change?",
+  ],
+  de: [
+    "Kann künstliche allgemeine Intelligenz echtes phänomenales Bewusstsein besitzen oder nur dessen Verhalten simulieren?",
+    "Sollte eine gezielte Energieabgabe auf große KI-Rechenzentren erhoben werden?",
+    "Dient die repräsentative Demokratie besser dem Losverfahren (Bürgerräten) oder klassischen Wahlen?",
+    "Werden mathematische Strukturen in einer objektiven Realität entdeckt oder vom menschlichen Geist erfunden?",
+    "Sollte der Schutz des kulturellen Erbes Vorrang vor der baulichen Anpassung an den Klimawandel haben?",
+  ],
+  es: [
+    "¿Puede la inteligencia artificial general poseer conciencia fenoménica real o solo simular sus conductas?",
+    "¿Debería aplicarse un gravamen energético específico a los grandes centros de datos de IA?",
+    "¿La democracia representativa funciona mejor mediante sorteo ciudadano o mediante elecciones tradicionales?",
+    "¿Las estructuras matemáticas se descubren en un plano objetivo o se inventan en la mente humana?",
+    "¿Debe primar la preservación del patrimonio cultural sobre la adaptación urbana al cambio climático?",
+  ],
+};
+
+const EXTRA_LABELS: Record<
+  UiLang,
+  {
+    surpriseBtn: string;
+    autoClassTitle: string;
+    autoClassHint: string;
+    taxonomyRefLabel: string;
+    orchestratorLabel: string;
+    orchModeAuto: string;
+    orchModeManual: string;
+    orchModelLabel: string;
+    refreshModelsBtn: string;
+    refreshingModelsBtn: string;
+    engineNoticeTitle: string;
+    persuasionTitle: string;
+    bestPersuasion: string;
+    persuasionScoreLabel: string;
+    winnerBadge: string;
+    classifyingProgress: string;
+    framingProgress: string;
+    scoringProgress: string;
+  }
+> = {
+  fr: {
+    surpriseBtn: "Surprends-moi !",
+    autoClassTitle: "Classification automatique par l'orchestrateur :",
+    autoClassHint: "Déterminée à partir de votre sujet au lancement",
+    taxonomyRefLabel: "Référentiel",
+    orchestratorLabel: "Orchestrateur",
+    orchModeAuto: "Automatique (dynamique)",
+    orchModeManual: "Choix manuel du LLM orchestrateur",
+    orchModelLabel: "Modèle orchestrateur",
+    refreshModelsBtn: "Actualiser modèles",
+    refreshingModelsBtn: "Actualisation...",
+    engineNoticeTitle: "Notification moteur / quota",
+    persuasionTitle: "Évaluation de force de persuasion (Duel)",
+    bestPersuasion: "Meilleure force de persuasion",
+    persuasionScoreLabel: "Force de persuasion",
+    winnerBadge: "Vainqueur",
+    classifyingProgress: "Classification par l'orchestrateur...",
+    framingProgress: "1 — Cadrage...",
+    scoringProgress: "& notation...",
+  },
+  en: {
+    surpriseBtn: "Surprise me!",
+    autoClassTitle: "Automatic classification by the orchestrator:",
+    autoClassHint: "Determined from your topic upon launch",
+    taxonomyRefLabel: "Taxonomy",
+    orchestratorLabel: "Orchestrator",
+    orchModeAuto: "Automatic (dynamic)",
+    orchModeManual: "Manual orchestrator LLM selection",
+    orchModelLabel: "Orchestrator model",
+    refreshModelsBtn: "Refresh models",
+    refreshingModelsBtn: "Refreshing...",
+    engineNoticeTitle: "Engine / quota notice",
+    persuasionTitle: "Persuasion strength evaluation (Duel)",
+    bestPersuasion: "Strongest persuasion",
+    persuasionScoreLabel: "Persuasion score",
+    winnerBadge: "Winner",
+    classifyingProgress: "Classifying with orchestrator...",
+    framingProgress: "1 — Framing...",
+    scoringProgress: "& scoring...",
+  },
+  de: {
+    surpriseBtn: "Überrasch mich!",
+    autoClassTitle: "Automatische Klassifizierung durch den Orchestrator:",
+    autoClassHint: "Wird beim Start aus Ihrem Thema bestimmt",
+    taxonomyRefLabel: "Referenzrahmen",
+    orchestratorLabel: "Orchestrator",
+    orchModeAuto: "Automatisch (dynamisch)",
+    orchModeManual: "Manuelle Auswahl des Orchestrator-LLM",
+    orchModelLabel: "Orchestrator-Modell",
+    refreshModelsBtn: "Modelle aktualisieren",
+    refreshingModelsBtn: "Aktualisiere...",
+    engineNoticeTitle: "Engine- / Kontingent-Hinweis",
+    persuasionTitle: "Bewertung der Überzeugungskraft (Duell)",
+    bestPersuasion: "Stärkste Überzeugungskraft",
+    persuasionScoreLabel: "Überzeugungskraft",
+    winnerBadge: "Sieger",
+    classifyingProgress: "Klassifizierung durch Orchestrator...",
+    framingProgress: "1 — Rahmung...",
+    scoringProgress: "& Bewertung...",
+  },
+  es: {
+    surpriseBtn: "¡Sorpréndeme!",
+    autoClassTitle: "Clasificación automática por el orquestador:",
+    autoClassHint: "Se determina a partir de tu tema al iniciar",
+    taxonomyRefLabel: "Referencia",
+    orchestratorLabel: "Orquestador",
+    orchModeAuto: "Automático (dinámico)",
+    orchModeManual: "Selección manual del LLM orquestador",
+    orchModelLabel: "Modelo orquestador",
+    refreshModelsBtn: "Actualizar modelos",
+    refreshingModelsBtn: "Actualizando...",
+    engineNoticeTitle: "Aviso de motor / cuota",
+    persuasionTitle: "Evaluación de fuerza de persuasión (Duelo)",
+    bestPersuasion: "Mayor fuerza de persuasión",
+    persuasionScoreLabel: "Fuerza de persuasión",
+    winnerBadge: "Ganador",
+    classifyingProgress: "Clasificando con el orquestador...",
+    framingProgress: "1 — Planteamiento...",
+    scoringProgress: "& puntuación...",
+  },
+};
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  useEffect(() => {
+    const allArrays: unknown[][] = [];
+    const allStrings: string[] = [];
+    try { collectCandidate(activeDebateId as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(authMessage as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(availableGeminiModels as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(availableOpenRouterModels as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(dialogueEntries as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(dialogueEvaluations as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(dialogueTurns as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(distinctModelsOnly as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(errorMsg as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(loadingModels as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(modelSelectionMode as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(orchestratorModel as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(participantCount as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(participants as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(participantTimeoutMs as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(selectedModels as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(topic as unknown, allArrays, allStrings); } catch {}
+    const participantIds: string[] = [];
+    let synthesisText = "";
+    for (const arr of allArrays) {
+      for (const entry of arr) {
+        const plainStr = asText(entry);
+        if (plainStr) {
+          if (plainStr.toLowerCase().includes("synth") || plainStr.toLowerCase().includes("conclusion")) {
+            synthesisText = plainStr;
+          }
+          continue;
+        }
+        if (entry && typeof entry === "object") {
+          const rec = entry as Record<string, unknown>;
+          const roleStr = (asText(rec.role) || asText(rec.kind) || asText(rec.type)).toLowerCase();
+          const labelStr = (asText(rec.label) || asText(rec.title)).toLowerCase();
+          const textVal = asText(rec.content) || asText(rec.text) || asText(rec.message) || asText(rec.body);
+          const mVal = asText(rec.model_id) || asText(rec.model) || asText(rec.modelName);
+          if (mVal && !roleStr.includes("orchestrator") && !labelStr.includes("orchestrator") && !participantIds.includes(mVal)) {
+            participantIds.push(mVal);
+          }
+          if (textVal && (roleStr.includes("synthesis") || roleStr.includes("orchestrator") || labelStr.includes("synth") || labelStr.includes("orchestrator"))) {
+            synthesisText = textVal;
+          }
+        }
+      }
+    }
+    if (!synthesisText && allStrings.length > 0) {
+      synthesisText = allStrings[allStrings.length - 1];
+    }
+    if (!synthesisText) {
+      for (let i = allArrays.length - 1; i >= 0 && !synthesisText; i--) {
+        const a = allArrays[i];
+        for (let j = a.length - 1; j >= 0; j--) {
+          const el = a[j];
+          if (el && typeof el === "object") {
+            const rec = el as Record<string, unknown>;
+            const c = asText(rec.content) || asText(rec.text);
+            if (c.length > 80) { synthesisText = c; break; }
+          }
+        }
+      }
+    }
+    if (typeof window !== "undefined") {
+
+
+
+  useEffect(() => {
+    const allArrays: unknown[][] = [];
+    const allStrings: string[] = [];
+    try { collectCandidate(activeDebateId as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(authMessage as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(availableGeminiModels as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(availableOpenRouterModels as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(dialogueEntries as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(dialogueEvaluations as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(dialogueTurns as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(distinctModelsOnly as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(errorMsg as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(loadingModels as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(modelSelectionMode as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(orchestratorModel as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(participantCount as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(participants as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(participantTimeoutMs as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(selectedModels as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(topic as unknown, allArrays, allStrings); } catch {}
+    const participantIds: string[] = [];
+    let synthesisText = "";
+    for (const arr of allArrays) {
+      for (const entry of arr) {
+        const plainStr = asText(entry);
+        if (plainStr) {
+          if (plainStr.toLowerCase().includes("synth") || plainStr.toLowerCase().includes("conclusion")) {
+            synthesisText = plainStr;
+          }
+          continue;
+        }
+        if (entry && typeof entry === "object") {
+          const rec = entry as Record<string, unknown>;
+          const roleStr = (asText(rec.role) || asText(rec.kind) || asText(rec.type)).toLowerCase();
+          const labelStr = (asText(rec.label) || asText(rec.title)).toLowerCase();
+          const textVal = asText(rec.content) || asText(rec.text) || asText(rec.message) || asText(rec.body);
+          const mVal = asText(rec.model_id) || asText(rec.model) || asText(rec.modelName);
+          if (mVal && !roleStr.includes("orchestrator") && !labelStr.includes("orchestrator") && !participantIds.includes(mVal)) {
+            participantIds.push(mVal);
+          }
+          if (textVal && (roleStr.includes("synthesis") || roleStr.includes("orchestrator") || labelStr.includes("synth") || labelStr.includes("orchestrator"))) {
+            synthesisText = textVal;
+          }
+        }
+      }
+    }
+    if (!synthesisText && allStrings.length > 0) {
+      synthesisText = allStrings[allStrings.length - 1];
+    }
+    if (!synthesisText) {
+      for (let i = allArrays.length - 1; i >= 0 && !synthesisText; i--) {
+        const a = allArrays[i];
+        for (let j = a.length - 1; j >= 0; j--) {
+          const el = a[j];
+          if (el && typeof el === "object") {
+            const rec = el as Record<string, unknown>;
+            const c = asText(rec.content) || asText(rec.text);
+            if (c.length > 80) { synthesisText = c; break; }
+          }
+        }
+      }
+    }
+    if (typeof window !== "undefined") {
+
+
+
+  useEffect(() => {
+    const allArrays: unknown[][] = [];
+    const allStrings: string[] = [];
+    try { collectCandidate(activeDebateId as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(authMessage as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(availableGeminiModels as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(availableOpenRouterModels as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(dialogueEntries as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(dialogueEvaluations as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(dialogueTurns as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(distinctModelsOnly as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(errorMsg as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(loadingModels as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(modelSelectionMode as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(orchestratorModel as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(participantCount as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(participants as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(participantTimeoutMs as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(selectedModels as unknown, allArrays, allStrings); } catch {}
+    try { collectCandidate(topic as unknown, allArrays, allStrings); } catch {}
+    const participantIds: string[] = [];
+    let synthesisText = "";
+    for (const arr of allArrays) {
+      for (const entry of arr) {
+        const plainStr = asText(entry);
+        if (plainStr) {
+          if (plainStr.toLowerCase().includes("synth") || plainStr.toLowerCase().includes("conclusion")) {
+            synthesisText = plainStr;
+          }
+          continue;
+        }
+        if (entry && typeof entry === "object") {
+          const rec = entry as Record<string, unknown>;
+          const roleStr = (asText(rec.role) || asText(rec.kind) || asText(rec.type)).toLowerCase();
+          const labelStr = (asText(rec.label) || asText(rec.title)).toLowerCase();
+          const textVal = asText(rec.content) || asText(rec.text) || asText(rec.message) || asText(rec.body);
+          const mVal = asText(rec.model_id) || asText(rec.model) || asText(rec.modelName);
+          if (mVal && !roleStr.includes("orchestrator") && !labelStr.includes("orchestrator") && !participantIds.includes(mVal)) {
+            participantIds.push(mVal);
+          }
+          if (textVal && (roleStr.includes("synthesis") || roleStr.includes("orchestrator") || labelStr.includes("synth") || labelStr.includes("orchestrator"))) {
+            synthesisText = textVal;
+          }
+        }
+      }
+    }
+    if (!synthesisText && allStrings.length > 0) {
+      synthesisText = allStrings[allStrings.length - 1];
+    }
+    if (!synthesisText) {
+      for (let i = allArrays.length - 1; i >= 0 && !synthesisText; i--) {
+        const a = allArrays[i];
+        for (let j = a.length - 1; j >= 0; j--) {
+          const el = a[j];
+          if (el && typeof el === "object") {
+            const rec = el as Record<string, unknown>;
+            const c = asText(rec.content) || asText(rec.text);
+            if (c.length > 80) { synthesisText = c; break; }
+          }
+        }
+      }
+    }
+    if (typeof window !== "undefined") {
+
+
+
+  useEffect(() => {
+    // autoTriggerPersuasionScoring
+    const isRunning = typeof running === "boolean" ? running : false;
+    const asText = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+    const asArr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+    const collectCandidate = (v: unknown, allArrays: unknown[][], allStrings: string[]) => {
+      const arr = asArr(v);
+      if (arr.length > 0) allArrays.push(arr);
+      const txt = asText(v);
+      if (txt) allStrings.push(txt);
+    };
+    const allArrays: unknown[][] = [];
+    const allStrings: string[] = [];
+    const participantIds: string[] = [];
+    let synthesisText = "";
+    for (const arr of allArrays) {
+      for (const entry of arr) {
+        const plainStr = asText(entry);
+        if (plainStr) {
+          if (plainStr.toLowerCase().includes("synth") || plainStr.toLowerCase().includes("conclusion")) {
+            synthesisText = plainStr;
+          }
+          continue;
+        }
+        if (entry && typeof entry === "object") {
+          const rec = entry as Record<string, unknown>;
+          const roleStr = (asText(rec.role) || asText(rec.kind) || asText(rec.type)).toLowerCase();
+          const labelStr = (asText(rec.label) || asText(rec.title)).toLowerCase();
+          const textVal = asText(rec.content) || asText(rec.text) || asText(rec.message) || asText(rec.body);
+          const mVal = asText(rec.model_id) || asText(rec.model) || asText(rec.modelName);
+          if (mVal && !roleStr.includes("orchestrator") && !labelStr.includes("orchestrator") && !participantIds.includes(mVal)) {
+            participantIds.push(mVal);
+          }
+          if (textVal && (roleStr.includes("synthesis") || roleStr.includes("orchestrator") || labelStr.includes("synth") || labelStr.includes("orchestrator"))) {
+            synthesisText = textVal;
+          }
+        }
+      }
+    }
+    if (!synthesisText && allStrings.length > 0) {
+      synthesisText = allStrings[allStrings.length - 1];
+    }
+    if (!synthesisText) {
+      for (let i = allArrays.length - 1; i >= 0 && !synthesisText; i--) {
+        const a = allArrays[i];
+        for (let j = a.length - 1; j >= 0; j--) {
+          const el = a[j];
+          if (el && typeof el === "object") {
+            const rec = el as Record<string, unknown>;
+            const c = asText(rec.content) || asText(rec.text);
+            if (c.length > 80) { synthesisText = c; break; }
+          }
+        }
+      }
+    }
+    if (typeof window !== "undefined") {
+  });
+
+
+  // === SCORING_MODULE_START ===
+  const [lastPersuasionScores, setLastPersuasionScores] = useState<Array<{ model_id: string; persuasion_share: number; points_awarded: number; rationale?: string | null }>>([]);
+  const [scoringStatus, setScoringStatus] = useState<string>("");
+  const scoredSessionRef = useRef<string>("");
+
+  async function finalizeDebatePersuasionScoring(params: {
+    sessionKey: string;
+    topicText: string;
+    synthesisText: string;
+    participantIds: string[];
+    orchestratorId: string;
+    modeValue: "debate" | "duel" | "multi_duel";
+    distinctOnly: boolean;
+  }) {
+    if (!params.sessionKey || scoredSessionRef.current === params.sessionKey) return;
+    if (!params.participantIds || params.participantIds.length === 0) return;
+    scoredSessionRef.current = params.sessionKey;
+    setScoringStatus("scoring");
+    console.log("[scoring] Demarrage evaluation 100 pts :", params.sessionKey, params.participantIds);
+
+    try {
+      const prompt = buildOrchestratorScoringPrompt({
+        topic: params.topicText,
+        synthesis: params.synthesisText,
+        participants: params.participantIds.map((mId) => ({
+          model_id: mId,
+          argumentsSummary: params.synthesisText || params.topicText,
+        })),
+        roundIndex: 1,
+      });
+
+      let rawEvalText = "";
+      try {
+        const res = await fetch("/api/debate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "evaluate_persuasion",
+            topic: params.topicText,
+            synthesis: params.synthesisText,
+            orchestratorModel: params.orchestratorId,
+            participants: params.participantIds,
+            prompt,
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          rawEvalText = typeof data?.evaluationText === "string"
+            ? data.evaluationText
+            : typeof data?.text === "string"
+              ? data.text
+              : JSON.stringify(data ?? {});
+        }
+      } catch {
+        // Repli sur la repartition normalisee sur 100 points
+      }
+
+      const parsedScores = parseOrchestratorSharesFromText(
+        rawEvalText,
+        params.participantIds,
+        1,
+        100
+      );
+
+      setLastPersuasionScores(
+        parsedScores.map((s) => ({
+          model_id: s.model_id,
+          persuasion_share: s.persuasion_share,
+          points_awarded: s.points_awarded,
+          rationale: s.rationale,
+        }))
+      );
+
+      const supabase = createClient();
+      const persisted = await persistDebateEvaluation(supabase, {
+        sessionKey: params.sessionKey,
+        mode: params.modeValue || "debate",
+        topic: params.topicText,
+        orchestratorModel: params.orchestratorId || "auto",
+        distinctModelsOnly: Boolean(params.distinctOnly),
+        totalPointsPool: 100,
+        synthesis: params.synthesisText,
+        scores: parsedScores.map((s) => ({
+          round_index: s.round_index,
+          role: "participant",
+          stance: s.stance ?? null,
+          model_id: s.model_id,
+          provider: s.provider ?? null,
+          persuasion_share: s.persuasion_share,
+          points_awarded: s.points_awarded,
+          rationale: s.rationale ?? null,
+        })),
+      });
+
+      console.log("[scoring] Persistance Supabase :", persisted);
+      setScoringStatus(persisted.ok ? "saved" : "error");
+    } catch (err) {
+      console.error("[scoring] Erreur scoring :", err);
+      setScoringStatus("error");
+    }
+  }
+
+  useEffect(() => {
+    const isRunning = typeof running === "boolean" ? running : false;
+    const asText = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+    const asArr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+    const collectCandidate = (v: unknown, allArrays: unknown[][], allStrings: string[]) => {
+      const arr = asArr(v);
+      if (arr.length > 0) allArrays.push(arr);
+      const txt = asText(v);
+      if (txt) allStrings.push(txt);
+    };
+    const allArrays: unknown[][] = [];
+    const allStrings: string[] = [];
+    const participantIds: string[] = [];
+    let synthesisText = "";
+    for (const arr of allArrays) {
+      for (const entry of arr) {
+        const plainStr = asText(entry);
+        if (plainStr) {
+          if (plainStr.toLowerCase().includes("synth") || plainStr.toLowerCase().includes("conclusion")) {
+            synthesisText = plainStr;
+          }
+          continue;
+        }
+        if (entry && typeof entry === "object") {
+          const rec = entry as Record<string, unknown>;
+          const roleStr = (asText(rec.role) || asText(rec.kind) || asText(rec.type)).toLowerCase();
+          const labelStr = (asText(rec.label) || asText(rec.title)).toLowerCase();
+          const textVal = asText(rec.content) || asText(rec.text) || asText(rec.message) || asText(rec.body);
+          const mVal = asText(rec.model_id) || asText(rec.model) || asText(rec.modelName);
+          if (mVal && !roleStr.includes("orchestrator") && !labelStr.includes("orchestrator") && !participantIds.includes(mVal)) {
+            participantIds.push(mVal);
+          }
+          if (textVal && (roleStr.includes("synthesis") || roleStr.includes("orchestrator") || labelStr.includes("synth") || labelStr.includes("orchestrator"))) {
+            synthesisText = textVal;
+          }
+        }
+      }
+    }
+    if (!synthesisText && allStrings.length > 0) {
+      synthesisText = allStrings[allStrings.length - 1];
+    }
+    if (!synthesisText) {
+      for (let i = allArrays.length - 1; i >= 0 && !synthesisText; i--) {
+        const a = allArrays[i];
+        for (let j = a.length - 1; j >= 0; j--) {
+          const el = a[j];
+          if (el && typeof el === "object") {
+            const rec = el as Record<string, unknown>;
+            const c = asText(rec.content) || asText(rec.text);
+            if (c.length > 80) { synthesisText = c; break; }
+          }
+        }
+      }
+    }
+    if (typeof window !== "undefined") {
+      (window as unknown as Record<string, unknown>).__triggerScoringTest = () => {
+        scoredSessionRef.current = "";
+        const modelsFallback = participantIds.length > 0 ? participantIds : ["meta/muse-ember-1.1:free", "liquid/lfm-3-1.7b:free"];
+        const synthFallback = synthesisText || document.body.innerText.slice(-1200);
+        void finalizeDebatePersuasionScoring({
+          sessionKey: `manual-test::${Date.now()}`,
+          topicText: "Session",
+          synthesisText: synthFallback,
+          participantIds: modelsFallback,
+          orchestratorId: typeof orchestratorModel === "string" && orchestratorModel.trim() ? orchestratorModel.trim() : "auto",
+          modeValue: "debate",
+          distinctOnly: typeof distinctModelsOnly === "boolean" ? distinctModelsOnly : true,
+        });
+      };
+    }
+    if (isRunning) return;
+    if (!synthesisText || participantIds.length === 0) {
+      console.log("[scoring] En attente :", { hasSynth: Boolean(synthesisText), participantsCount: participantIds.length, arraysCount: allArrays.length });
+      return;
+    }
+    const topicCandidate = "Session";
+    const sessionKey = `${topicCandidate.slice(0, 80)}::${synthesisText.length}::${participantIds.join(",")}`;
+    console.log("[scoring] Appel finalizeDebatePersuasionScoring :", sessionKey);
+    void finalizeDebatePersuasionScoring({
+      sessionKey,
+      topicText: topicCandidate,
+      synthesisText,
+      participantIds,
+      orchestratorId: typeof orchestratorModel === "string" && orchestratorModel.trim() ? orchestratorModel.trim() : "auto",
+      modeValue: "debate",
+      distinctOnly: typeof distinctModelsOnly === "boolean" ? distinctModelsOnly : true,
+    });
+  });
+  // === SCORING_MODULE_END ===
+
+
+  return (
+                    <div
+                      key={card.index}
+                      className="rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-5 space-y-3"
+                    >
+                      <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                        <h3 className="text-xs font-semibold text-emerald-400 break-all">
+                          {llmTitle}
+                        </h3>
+                        <span className="text-[11px] text-slate-400 shrink-0">
+                          {card.loading ? t.thinkingLabel : "OK"}
+                        </span>
+                      </div>
+
+                      {card.turn1 ? (
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-[11px] uppercase tracking-wider text-slate-400">
+                            <span>{t.turn1Label}</span>
+                            {card.turn1Tokens !== null && (
+                              <span className="normal-case">
+                                {t.tokensCallBadge(card.turn1Tokens)}
+                              </span>
+                            )}
+                          </div>
+                          <FormattedLlmResponse content={card.turn1} variant="turn" className="text-sm" />
+                        </div>
+                      ) : (
+                        <p className="text-xs text-slate-500 italic">{t.waitingTurn1}</p>
+                      )}
+
+                      {card.turn2 && (
+                        <div className="border-t border-slate-800 pt-2.5 space-y-1">
+                          <div className="flex items-center justify-between text-[11px] uppercase tracking-wider text-amber-300/90">
+                            <span>{t.turn2Label}</span>
+                            {card.turn2Tokens !== null && (
+                              <span className="normal-case">
+                                {t.tokensCallBadge(card.turn2Tokens)}
+                              </span>
+                            )}
+                          </div>
+                          <FormattedLlmResponse content={card.turn2} variant="turn" className="text-sm" />
+                        </div>
+                      )}
+
+                      {card.persuasionScore !== null && (
+                        <div className="border-t border-slate-800 pt-2.5 space-y-1 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="text-amber-300 font-semibold">
+                              {lx.persuasionScoreLabel} : {card.persuasionScore.toFixed(1)} / 100
+                            </span>
+                            {card.isWinner && (
+                              <span className="rounded bg-amber-500/20 border border-amber-500/50 px-1.5 py-0.5 text-[10px] text-amber-300">
+                                {lx.winnerBadge}
+                              </span>
+                            )}
+                          </div>
+                          {card.judgeRationale && (
+                            <p className="text-slate-300">{card.judgeRationale}</p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {followUp && (
+              <div className="rounded-xl border border-slate-800 bg-slate-900/90 backdrop-blur-sm p-5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs uppercase tracking-wider text-amber-300 font-semibold">
+                    {t.followUpTitle}
+                  </h3>
+                  {followUpTokens !== null && (
+                    <span className="text-[11px] text-slate-400">
+                      {t.tokensCallBadge(followUpTokens)}
+                    </span>
+                  )}
+                </div>
+                <FormattedLlmResponse content={followUp} variant="followup" className="text-sm" />
+              </div>
+            )}
+
+            {summary && (
+              <div className="rounded-xl border border-emerald-900/60 bg-slate-900/90 backdrop-blur-sm p-5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs uppercase tracking-wider text-emerald-400 font-semibold">
+                    {t.summaryTitle}
+                  </h3>
+                  {summaryTokens !== null && (
+                    <span className="text-[11px] text-slate-400">
+                      {t.tokensCallBadge(summaryTokens)}
+                    </span>
+                  )}
+                </div>
+                <FormattedLlmResponse content={summary} variant="summary" className="text-sm" />
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
+      <PageFooter pageKey="home" lang={uiLang} />
+    </main>
+  );
+}
