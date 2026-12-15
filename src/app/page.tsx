@@ -122,6 +122,8 @@ export default function HomePage() {
   const [orchestratorSelectionMode, setOrchestratorSelectionMode] = useState<"auto" | "manual">("auto");
   const [orchestratorModel, setOrchestratorModel] = useState<string>("");
   const [orchestratorModelUsed, setOrchestratorModelUsed] = useState<string | null>(null);
+  const [lockedDuelOrchestrator, setLockedDuelOrchestrator] = useState<string | null>(null);
+  const [lockedDuelParticipants, setLockedDuelParticipants] = useState<string[]>([]);
 
   const [modelSelectionMode, setModelSelectionMode] = useState<"auto" | "manual">("auto");
   const [distinctLlmsOnly, setDistinctLlmsOnly] = useState<boolean>(true);
@@ -783,6 +785,9 @@ export default function HomePage() {
       setHistory((prev) => prev.filter((d) => d.id !== debateId));
       if (activeDebateId === debateId) {
         setActiveDebateId(null);
+    setOrchestratorModelUsed(null);
+    setLockedDuelOrchestrator(null);
+    setLockedDuelParticipants([]);
         setClassifiedDomainId(null);
         setClassifiedSubdomainId(null);
         setFraming(null);
@@ -858,6 +863,9 @@ export default function HomePage() {
     setFollowUp(null);
     setSummary(null);
     setActiveDebateId(null);
+    setOrchestratorModelUsed(null);
+    setLockedDuelOrchestrator(null);
+    setLockedDuelParticipants([]);
     setClassifiedDomainId(null);
     setClassifiedSubdomainId(null);
   }
@@ -891,6 +899,8 @@ export default function HomePage() {
           mode === "dialogue" ? 2 : participantCount
         ),
         orchestratorTimeoutMs,
+        lockedOrchestratorModel: mode === "dialogue" ? lockedDuelOrchestrator : null,
+        lockedParticipantModels: mode === "dialogue" ? lockedDuelParticipants : null,
         participantTimeoutMs,
         ...extra,
       }),
@@ -961,6 +971,9 @@ export default function HomePage() {
     setDialogueEvaluations([]);
     setParticipants([]);
     setActiveDebateId(null);
+    setOrchestratorModelUsed(null);
+    setLockedDuelOrchestrator(null);
+    setLockedDuelParticipants([]);
 
     if (!topic.trim()) {
       setErrorMsg(t.errMissingTopic);
@@ -997,7 +1010,21 @@ export default function HomePage() {
       });
       const framingText: string = framingRes.framing;
       setFraming(framingText);
-      if (typeof framingRes.orchestratorModelUsed === "string" && framingRes.orchestratorModelUsed.trim()) { setOrchestratorModelUsed(framingRes.orchestratorModelUsed.trim()); }
+      const lockedOrch = typeof framingRes.orchestratorModelUsed === "string" && framingRes.orchestratorModelUsed.trim()
+        ? framingRes.orchestratorModelUsed.trim()
+        : null;
+      if (lockedOrch) {
+        setOrchestratorModelUsed(lockedOrch);
+        if (mode === "dialogue") {
+          setLockedDuelOrchestrator((prev) => prev || lockedOrch);
+        }
+      }
+      if (Array.isArray(framingRes.duelParticipantModels) && framingRes.duelParticipantModels.length > 0 && mode === "dialogue") {
+        const cleanParts = framingRes.duelParticipantModels.filter((m: unknown): m is string => typeof m === "string" && m.trim().length > 0);
+        if (cleanParts.length > 0) {
+          setLockedDuelParticipants((prev) => (prev.length > 0 ? prev : cleanParts));
+        }
+      }
       setFramingTokens(framingRes.tokensUsed ?? null);
       loadHistory();
 
@@ -1030,6 +1057,13 @@ export default function HomePage() {
               text: replyRes.text,
               tokensUsed: replyRes.tokensUsed ?? 0,
             };
+            if (typeof replyRes.modelUsed === "string" && replyRes.modelUsed.trim()) {
+              setLockedDuelParticipants((prev) => {
+                const next = [...prev];
+                next[pIdx] = next[pIdx] || replyRes.modelUsed.trim();
+                return next;
+              });
+            }
             collected.push(entry);
             setDialogueEntries([...collected]);
           }

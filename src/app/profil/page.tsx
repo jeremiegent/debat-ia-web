@@ -9,13 +9,13 @@ import { PageFooter } from "@/components/PageFooter";
 
 
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { UI_TEXT, type UiLang } from "@/lib/i18n";
 
 export default function ProfilPage() {
-  const supabase = createClient();
+  const [supabase] = useState(() => createClient());
 
   const [uiLang, setUiLang] = useState<string>("fr");
   const { tr: trDb, availableLangs: dbLangs } = useDbTranslations(uiLang);
@@ -29,7 +29,7 @@ export default function ProfilPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
 
-  async function syncFromSupabase(accessToken?: string) {
+  const syncFromSupabase = useCallback(async (accessToken?: string) => {
     setLoadingKeys(true);
     setErrorMsg(null);
     try {
@@ -89,7 +89,7 @@ export default function ProfilPage() {
     } finally {
       setLoadingKeys(false);
     }
-  }
+  }, [supabase]);
 
   useEffect(() => {
     const savedLang = localStorage.getItem("debat_ui_lang") as string | null;
@@ -125,7 +125,7 @@ export default function ProfilPage() {
     return () => {
       listener.subscription.unsubscribe();
     };
-  }, []);
+  }, [supabase, syncFromSupabase]);
 
   const t = (((UI_TEXT as Record<string, any>)[uiLang]) ?? (UI_TEXT as Record<string, any>)["fr"] ?? Object.values(UI_TEXT as Record<string, any>)[0]);
   const tokensRemaining = Math.max(0, tokenBudget - tokensUsed);
@@ -383,13 +383,3 @@ export default function ProfilPage() {
     </main>
   );
 }
-
-
-
-
-
-
-
-
-
-

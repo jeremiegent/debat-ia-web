@@ -359,6 +359,8 @@ export async function POST(req: Request) {
       distinctLlmsOnly,
       selectedModels,
       orchestratorTimeoutMs,
+      lockedOrchestratorModel,
+      lockedParticipantModels,
       participantTimeoutMs,
       payload,
     } = body;
@@ -524,8 +526,17 @@ export async function POST(req: Request) {
             return chosen;
           })();
 
+    const finalParticipantModels: string[] =
+      isDialogueMode && Array.isArray(lockedParticipantModels) && lockedParticipantModels.length > 0
+        ? Array.from({ length: count }, (_, i) =>
+            typeof lockedParticipantModels[i] === "string" && lockedParticipantModels[i].trim()
+              ? lockedParticipantModels[i].trim()
+              : resolvedModels[i] || "openrouter/free"
+          )
+        : resolvedModels;
+
     const activeParticipants = Array.from({ length: count }, (_, idx) => ({
-      id: resolvedModels[idx] || "openrouter/free",
+      id: finalParticipantModels[idx] || "openrouter/free",
       label: isDialogueMode
         ? `IA ${idx + 1}`
         : `Participant ${String.fromCharCode(65 + idx)}`,
@@ -548,6 +559,52 @@ export async function POST(req: Request) {
     async function askOrchestrator(
       prompt: string
     ): Promise<{ text: string; modelUsed: string; tokensUsed: number; notice?: string }> {
+      if (isDialogueMode && typeof lockedOrchestratorModel === "string" && lockedOrchestratorModel.trim().length > 0) {
+        const fixedModel = lockedOrchestratorModel.trim();
+        try {
+          if (fixedModel.startsWith("gemini")) {
+            const res = await withTimeout(
+              ai.models.generateContent({ model: fixedModel, contents: prompt }),
+              orchTimeout,
+              `Orchestrateur verrouille Gemini (${fixedModel})`
+            );
+            if (res.text) {
+              const apiTokens = res.usageMetadata?.totalTokenCount;
+              return {
+                text: res.text,
+                modelUsed: fixedModel,
+                tokensUsed:
+                  typeof apiTokens === "number" && apiTokens > 0
+                    ? apiTokens
+                    : estimateTokens(prompt, res.text),
+              };
+            }
+          } else {
+            const completion = await withTimeout(
+              openrouter.chat.completions.create({
+                model: fixedModel,
+                messages: [{ role: "user", content: prompt }],
+              }),
+              orchTimeout,
+              `Orchestrateur verrouille OpenRouter (${fixedModel})`
+            );
+            const text = completion.choices[0]?.message?.content;
+            if (text) {
+              const apiTokens = completion.usage?.total_tokens;
+              return {
+                text,
+                modelUsed: completion.model || fixedModel,
+                tokensUsed:
+                  typeof apiTokens === "number" && apiTokens > 0
+                    ? apiTokens
+                    : estimateTokens(prompt, text),
+              };
+            }
+          }
+        } catch {
+          // Repli vers la chaine standard si le modele verrouille est indisponible sur cet appel
+        }
+      }
       if (isManualOrch) {
         const rawSpec = orchestratorModel.trim();
         if (rawSpec.startsWith("google:")) {
@@ -923,6 +980,7 @@ Formulate a clear, sharp problem statement (max 4 lines) opening a multi-perspec
       return NextResponse.json({
         framing: orchRes.text,
         orchestratorModelUsed: orchRes.modelUsed,
+        duelParticipantModels: isDialogueMode ? finalParticipantModels : undefined,
         tokensUsed: orchRes.tokensUsed,
         notice: orchRes.notice,
       });
@@ -1228,6 +1286,7 @@ ${contributions
       return NextResponse.json({
         summary: orchRes.text,
         orchestratorModelUsed: orchRes.modelUsed,
+        duelParticipantModels: isDialogueMode ? finalParticipantModels : undefined,
         evaluations: savedEvaluations,
         tokensUsed: orchRes.tokensUsed + totalEvalTokens,
         notice: combinedNotice,
