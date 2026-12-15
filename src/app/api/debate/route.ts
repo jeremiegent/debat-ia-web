@@ -361,6 +361,7 @@ export async function POST(req: Request) {
       orchestratorTimeoutMs,
       lockedOrchestratorModel,
       lockedParticipantModels,
+      emphasisLevel,
       participantTimeoutMs,
       payload,
     } = body;
@@ -379,7 +380,7 @@ export async function POST(req: Request) {
 
         if (debateErr || !debate) {
           return NextResponse.json(
-            { error: debateErr?.message || "DÃ©bat introuvable ou accÃ¨s refusÃ©." },
+            { error: debateErr?.message || "Débat introuvable ou accès refusé." },
             { status: 404 }
           );
         }
@@ -411,7 +412,7 @@ export async function POST(req: Request) {
 
         if (evalErr) {
           return NextResponse.json(
-            { error: `Erreur chargement Ã©valuations : ${evalErr.message}` },
+            { error: `Erreur chargement évaluations : ${evalErr.message}` },
             { status: 500 }
           );
         }
@@ -479,6 +480,22 @@ export async function POST(req: Request) {
     }
 
     const isDialogueMode = mode === "dialogue";
+    const clampedEmphasis = Math.min(10, Math.max(1, Number(emphasisLevel) || 5));
+    const emphasisRule = (() => {
+      if (clampedEmphasis <= 2) {
+        return `EMPHASIS LEVEL (${clampedEmphasis}/10): Be courteous, polite, warm, and empathetic. Acknowledge the opponent's perspective respectfully before offering your nuance.`;
+      }
+      if (clampedEmphasis <= 4) {
+        return `EMPHASIS LEVEL (${clampedEmphasis}/10): Keep a calm, measured, and constructive tone while firmly defending your position.`;
+      }
+      if (clampedEmphasis <= 6) {
+        return `EMPHASIS LEVEL (${clampedEmphasis}/10): Use a direct, clear, and engaging tone with firm argumentative pushback.`;
+      }
+      if (clampedEmphasis <= 8) {
+        return `EMPHASIS LEVEL (${clampedEmphasis}/10): Be incisive, sharp, and hard-hitting on flaws in the opponent's reasoning (e.g., pointing out weak premises or logical leaps like "Cet argument ne tient pas la route, car..." or "Votre point de vue suggère que... et donc..."), while remaining strictly respectful and free of insults or profanity.`;
+      }
+      return `EMPHASIS LEVEL (${clampedEmphasis}/10): Be fiercely incisive, relentless, and rhetorically devastating against weak arguments and logical fallacies (e.g., dismantling flaws directly with sharp rhetorical force without insults, slurs, or rudeness; never be impolite or abusive toward the person).`;
+    })();
     const count = isDialogueMode
       ? 2
       : Math.min(5, Math.max(2, Number(participantCount) || 2));
@@ -495,6 +512,7 @@ export async function POST(req: Request) {
       "CRITICAL LANGUAGE RULE: Write your entire response strictly in the exact same language as the user's topic / problem statement. Never switch languages.";
 
     const enforceDistinct = !isManual && Boolean(distinctLlmsOnly);
+    let distinctWarning: string | null = null;
     const liveFreePool = isManual
       ? []
       : await discoverLiveOpenRouterFreeModels(openrouterKey, Math.max(count + 2, 6));
@@ -520,20 +538,25 @@ export async function POST(req: Request) {
               }
               if (chosen.length === count) break;
             }
+            const uniqueCount = chosen.length;
+            if (uniqueCount < count) {
+              distinctWarning =
+                `LLMs distincts actif : seulement ${uniqueCount} LLM(s) distinct(s) disponible(s) pour ${count} participant(s) ; certains tours réutilisent le mÃªme modèle.`;
+            }
             while (chosen.length < count) {
               chosen.push(liveFreePool[chosen.length % liveFreePool.length] || "openrouter/free");
             }
             return chosen;
           })();
 
-    const finalParticipantModels: string[] =
-      isDialogueMode && Array.isArray(lockedParticipantModels) && lockedParticipantModels.length > 0
-        ? Array.from({ length: count }, (_, i) =>
-            typeof lockedParticipantModels[i] === "string" && lockedParticipantModels[i].trim()
-              ? lockedParticipantModels[i].trim()
-              : resolvedModels[i] || "openrouter/free"
-          )
-        : resolvedModels;
+    const finalParticipantModels: string[] = Array.from({ length: count }, (_, i) => {
+      const lockedVal =
+        Array.isArray(lockedParticipantModels) && typeof lockedParticipantModels[i] === "string"
+          ? lockedParticipantModels[i].trim()
+          : "";
+      if (lockedVal) return lockedVal;
+      return resolvedModels[i] || "openrouter/free";
+    });
 
     const activeParticipants = Array.from({ length: count }, (_, idx) => ({
       id: finalParticipantModels[idx] || "openrouter/free",
@@ -559,7 +582,7 @@ export async function POST(req: Request) {
     async function askOrchestrator(
       prompt: string
     ): Promise<{ text: string; modelUsed: string; tokensUsed: number; notice?: string }> {
-      if (isDialogueMode && typeof lockedOrchestratorModel === "string" && lockedOrchestratorModel.trim().length > 0) {
+      if (typeof lockedOrchestratorModel === "string" && lockedOrchestratorModel.trim().length > 0) {
         const fixedModel = lockedOrchestratorModel.trim();
         try {
           if (fixedModel.startsWith("gemini")) {
@@ -980,7 +1003,8 @@ Formulate a clear, sharp problem statement (max 4 lines) opening a multi-perspec
       return NextResponse.json({
         framing: orchRes.text,
         orchestratorModelUsed: orchRes.modelUsed,
-        duelParticipantModels: isDialogueMode ? finalParticipantModels : undefined,
+        sessionParticipantModels: finalParticipantModels,
+        distinctWarning,
         tokensUsed: orchRes.tokensUsed,
         notice: orchRes.notice,
       });
@@ -997,11 +1021,46 @@ Formulate a clear, sharp problem statement (max 4 lines) opening a multi-perspec
             .join("\n")
         : "";
 
+      const transcriptList = Array.isArray(transcript)
+        ? (transcript as Array<{ speaker?: string; participantIndex?: number; text?: string }>)
+        : [];
+      const ownPriorArgs = transcriptList
+        .filter((item) => item.participantIndex === idx && typeof item.text === "string" && item.text.trim())
+        .map((item) => item.text!.trim());
+      const opponentCounterArgs = transcriptList
+        .filter((item) => item.participantIndex !== idx && item.participantIndex !== undefined && typeof item.text === "string" && item.text.trim())
+        .map((item) => item.text!.trim());
+
+      const ownHistoryText =
+        ownPriorArgs.length > 0
+          ? ownPriorArgs.map((arg, k) => `- Turn ${k + 1} (you): ${arg}`).join("\n")
+          : "- None yet (first turn for you).";
+      const opponentHistoryText =
+        opponentCounterArgs.length > 0
+          ? opponentCounterArgs.map((arg, k) => `- Opponent reply ${k + 1}: ${arg}`).join("\n")
+          : "- None yet.";
+
       const sys = `${langRule}
 You are ${p.label} in a live AI dialogue. ${p.angle}
+${emphasisRule}
+${ownPriorArgs.length === 0
+  ? "FIRST TURN RULE: Present your own core thesis and main argument clearly and constructively first; do NOT open with an attack on the opponent yet."
+  : "DIALOGUE PROGRESSION RULES:\n1. Never repeat your earlier wording or restate points you already made; advance the argument with a new angle, distinction, or implication.\n2. Directly address the opponent's latest counter-arguments rather than talking past them."}
 STRICT CONSTRAINT: Reply in AT MOST 2 SHORT SENTENCES. Direct, incisive, conversational, no bullet points or preambles.`;
 
-      const msg = `Theme: "${topicRef}"\nFraming: ${framing}\nConversation so far:\n${historyStr || "(Opening reply)"}\nYour reply (strictly max 2 short sentences):`;
+      const msg = `Theme: "${topicRef}"
+Framing: ${framing}
+
+Your own previous arguments (DO NOT repeat these):
+${ownHistoryText}
+
+Opponent's counter-arguments to answer:
+${opponentHistoryText}
+
+Full transcript so far:
+${historyStr || "(Opening reply)"}
+
+Your next reply (build on your previous stance, answer the opponent's counter-arguments, advance the debate in AT MOST 2 short sentences):`;
       const reply = await askParticipant(p.id, sys, msg, isManual);
 
       await supabase.from("debate_messages").insert({
@@ -1286,7 +1345,8 @@ ${contributions
       return NextResponse.json({
         summary: orchRes.text,
         orchestratorModelUsed: orchRes.modelUsed,
-        duelParticipantModels: isDialogueMode ? finalParticipantModels : undefined,
+        sessionParticipantModels: finalParticipantModels,
+        distinctWarning,
         evaluations: savedEvaluations,
         tokensUsed: orchRes.tokensUsed + totalEvalTokens,
         notice: combinedNotice,

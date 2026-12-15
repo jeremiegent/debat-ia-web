@@ -11,7 +11,7 @@ export const PAGE_LAST_UPDATED_DE: Record<PageTimestampKey, string> = {
   "documentation": "2026-12-13 13:58 CET",
   "hall-of-fame": "2026-12-13 19:32 CET",
   "profil": "2026-12-15 19:20 CET",
-  "home": "2026-12-15 19:20 CET",
+  "home": "2026-12-15 22:20 CET",
   "reset-pw": "2026-12-13 13:58 CET",
   "guide-cles": "2026-12-13 13:58 CET",
 };

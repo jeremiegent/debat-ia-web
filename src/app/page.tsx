@@ -122,8 +122,12 @@ export default function HomePage() {
   const [orchestratorSelectionMode, setOrchestratorSelectionMode] = useState<"auto" | "manual">("auto");
   const [orchestratorModel, setOrchestratorModel] = useState<string>("");
   const [orchestratorModelUsed, setOrchestratorModelUsed] = useState<string | null>(null);
-  const [lockedDuelOrchestrator, setLockedDuelOrchestrator] = useState<string | null>(null);
-  const [lockedDuelParticipants, setLockedDuelParticipants] = useState<string[]>([]);
+  const [lockedSessionOrchestrator, setLockedSessionOrchestrator] = useState<string | null>(null);
+  const [lockedSessionParticipants, setLockedSessionParticipants] = useState<string[]>([]);
+  const [distinctWarning, setDistinctWarning] = useState<string | null>(null);
+  const [emphasisLevel, setEmphasisLevel] = useState<number>(5);
+  const lockedSessionOrchestratorRef = useRef<string | null>(null);
+  const lockedSessionParticipantsRef = useRef<string[]>([]);
 
   const [modelSelectionMode, setModelSelectionMode] = useState<"auto" | "manual">("auto");
   const [distinctLlmsOnly, setDistinctLlmsOnly] = useState<boolean>(true);
@@ -786,8 +790,11 @@ export default function HomePage() {
       if (activeDebateId === debateId) {
         setActiveDebateId(null);
     setOrchestratorModelUsed(null);
-    setLockedDuelOrchestrator(null);
-    setLockedDuelParticipants([]);
+    setLockedSessionOrchestrator(null);
+    setLockedSessionParticipants([]);
+    setDistinctWarning(null);
+    lockedSessionOrchestratorRef.current = null;
+    lockedSessionParticipantsRef.current = [];
         setClassifiedDomainId(null);
         setClassifiedSubdomainId(null);
         setFraming(null);
@@ -864,8 +871,11 @@ export default function HomePage() {
     setSummary(null);
     setActiveDebateId(null);
     setOrchestratorModelUsed(null);
-    setLockedDuelOrchestrator(null);
-    setLockedDuelParticipants([]);
+    setLockedSessionOrchestrator(null);
+    setLockedSessionParticipants([]);
+    setDistinctWarning(null);
+    lockedSessionOrchestratorRef.current = null;
+    lockedSessionParticipantsRef.current = [];
     setClassifiedDomainId(null);
     setClassifiedSubdomainId(null);
   }
@@ -899,8 +909,12 @@ export default function HomePage() {
           mode === "dialogue" ? 2 : participantCount
         ),
         orchestratorTimeoutMs,
-        lockedOrchestratorModel: mode === "dialogue" ? lockedDuelOrchestrator : null,
-        lockedParticipantModels: mode === "dialogue" ? lockedDuelParticipants : null,
+        emphasisLevel,
+        lockedOrchestratorModel: lockedSessionOrchestratorRef.current || lockedSessionOrchestrator,
+        lockedParticipantModels:
+          lockedSessionParticipantsRef.current.length > 0
+            ? lockedSessionParticipantsRef.current
+            : lockedSessionParticipants,
         participantTimeoutMs,
         ...extra,
       }),
@@ -972,8 +986,11 @@ export default function HomePage() {
     setParticipants([]);
     setActiveDebateId(null);
     setOrchestratorModelUsed(null);
-    setLockedDuelOrchestrator(null);
-    setLockedDuelParticipants([]);
+    setLockedSessionOrchestrator(null);
+    setLockedSessionParticipants([]);
+    setDistinctWarning(null);
+    lockedSessionOrchestratorRef.current = null;
+    lockedSessionParticipantsRef.current = [];
 
     if (!topic.trim()) {
       setErrorMsg(t.errMissingTopic);
@@ -1016,13 +1033,19 @@ export default function HomePage() {
       if (lockedOrch) {
         setOrchestratorModelUsed(lockedOrch);
         if (mode === "dialogue") {
-          setLockedDuelOrchestrator((prev) => prev || lockedOrch);
+          if (!lockedSessionOrchestratorRef.current) {
+          lockedSessionOrchestratorRef.current = lockedOrch;
+        }
+        setLockedSessionOrchestrator((prev: string | null) => prev || lockedOrch);
         }
       }
-      if (Array.isArray(framingRes.duelParticipantModels) && framingRes.duelParticipantModels.length > 0 && mode === "dialogue") {
-        const cleanParts = framingRes.duelParticipantModels.filter((m: unknown): m is string => typeof m === "string" && m.trim().length > 0);
+      if (Array.isArray(framingRes.sessionParticipantModels) && framingRes.sessionParticipantModels.length > 0) {
+        const cleanParts = framingRes.sessionParticipantModels.filter((m: unknown): m is string => typeof m === "string" && m.trim().length > 0);
         if (cleanParts.length > 0) {
-          setLockedDuelParticipants((prev) => (prev.length > 0 ? prev : cleanParts));
+          if (lockedSessionParticipantsRef.current.length === 0) {
+            lockedSessionParticipantsRef.current = [...cleanParts];
+          }
+          setLockedSessionParticipants((prev) => (prev.length > 0 ? prev : cleanParts));
         }
       }
       setFramingTokens(framingRes.tokensUsed ?? null);
@@ -1058,9 +1081,18 @@ export default function HomePage() {
               tokensUsed: replyRes.tokensUsed ?? 0,
             };
             if (typeof replyRes.modelUsed === "string" && replyRes.modelUsed.trim()) {
-              setLockedDuelParticipants((prev) => {
+              const cleanModel = replyRes.modelUsed.trim();
+              if (!lockedSessionParticipantsRef.current[pIdx]) {
+                lockedSessionParticipantsRef.current[pIdx] = cleanModel;
+              } else {
+                const effectiveModel = lockedSessionParticipantsRef.current[pIdx] || cleanModel;
+              }
+              const effectiveModel = lockedSessionParticipantsRef.current[pIdx] || cleanModel;
+              setLockedSessionParticipants((prev: string[]) => {
                 const next = [...prev];
-                next[pIdx] = next[pIdx] || replyRes.modelUsed.trim();
+                if (!next[pIdx]) {
+                  next[pIdx] = effectiveModel;
+                }
                 return next;
               });
             }
@@ -1143,6 +1175,16 @@ export default function HomePage() {
                   : c
               )
             );
+            if (typeof res.modelUsed === "string" && res.modelUsed.trim()) {
+              if (!lockedSessionParticipantsRef.current[card.index]) {
+                lockedSessionParticipantsRef.current[card.index] = res.modelUsed.trim();
+              }
+              setLockedSessionParticipants((prev) => {
+                const next = [...prev];
+                next[card.index] = next[card.index] || res.modelUsed.trim();
+                return next;
+              });
+            }
             return {
               index: card.index,
               label: res.label,
@@ -1573,8 +1615,7 @@ export default function HomePage() {
                     </span>
                   ) : (
                     <span className="text-slate-500 italic">
-                      {tDb("arena.auto_classification_hint", "DÃ©terminÃ©e Ã  partir de votre sujet au lancement")}
-                    </span>
+                      {tDb("arena.auto_classification_hint", "Déterminée à partir de votre sujet au lancement")}</span>
                   )}
                 </div>
                 <p className="text-[11px] text-slate-500">
@@ -1789,6 +1830,30 @@ export default function HomePage() {
                   </div>
                 )}
 
+                <div className="pt-2">
+                  <label htmlFor="emphasisLevelSelect" className="block text-xs text-slate-400 mb-1">
+                    {tDb("arena.emphasis_label", "Emphase / verve des participants (1 à 10)")}
+                  </label>
+                  <select
+                    id="emphasisLevelSelect"
+                    value={emphasisLevel}
+                    onChange={(e) => setEmphasisLevel(Number(e.target.value) || 5)}
+                    disabled={running}
+                    className="w-full rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 text-sm"
+                  >
+                    <option value={1}>{tDb("arena.emphasis_opt_1", "1 — Courtois, poli et très compréhensif")}</option>
+                    <option value={2}>{tDb("arena.emphasis_opt_2", "2 — Bienveillant et diplomate")}</option>
+                    <option value={3}>{tDb("arena.emphasis_opt_3", "3 — Posé et conciliant")}</option>
+                    <option value={4}>{tDb("arena.emphasis_opt_4", "4 — Mesuré mais ferme")}</option>
+                    <option value={5}>{tDb("arena.emphasis_opt_5", "5 — équilibré et direct")}</option>
+                    <option value={6}>{tDb("arena.emphasis_opt_6", "6 — Soutenu et offensif sur les idées")}</option>
+                    <option value={7}>{tDb("arena.emphasis_opt_7", "7 — Tranchant (« Votre point de vue suggère que... et donc... »)")}</option>
+                    <option value={8}>{tDb("arena.emphasis_opt_8", "8 — Incisif (« Cet argument ne tient pas la route, car... »)")}</option>
+                    <option value={9}>{tDb("arena.emphasis_opt_9", "9 — Très percutant et sans concession sur la logique")}</option>
+                    <option value={10}>{tDb("arena.emphasis_opt_10", "10 — Virulent et destructeur des thèses (sans impolitesse)")}</option>
+                  </select>
+                </div>
+
                 {modelSelectionMode === "manual" && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                     {Array.from(
@@ -1853,7 +1918,46 @@ export default function HomePage() {
               )}
             </form>
 
-            {framing && (
+                                            <div className="mb-3 rounded-lg border border-indigo-800/50 bg-indigo-950/30 px-4 py-3 text-xs text-slate-200 space-y-1.5">
+                  <div className="font-semibold text-indigo-300">
+                    {tDb("arena.recap_title", "Configuration de la rencontre")}
+                  </div>
+                  <div>
+                    <span className="text-slate-400">{tDb("arena.recap_participants", "Participants")} : </span>
+                    <span className="font-medium text-slate-100">
+                      {(lockedSessionParticipantsRef.current.length > 0
+                        ? lockedSessionParticipantsRef.current
+                        : []
+                      ).join(", ") || tDb("arena.recap_auto_pending", "Sélection automatique au lancement")}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">{tDb("arena.recap_topic", "Thème")} : </span>
+                    <span className="font-medium text-slate-100">
+                      {(typeof topic === "string" && topic.trim()) ? topic.trim() : tDb("arena.recap_topic_random", "Aléatoire / à définir")}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">{tDb("arena.recap_orchestrator", "Orchestrateur")} : </span>
+                    <span className="font-medium text-slate-100">
+                      {lockedSessionOrchestratorRef.current || orchestratorModelUsed || tDb("arena.orch_mode_auto", "Automatique (dynamique)")}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">{tDb("arena.recap_turns_label", "Prises de parole par participant")} : </span>
+                    <span className="font-medium text-slate-100">
+                      {mode === "dialogue"
+                        ? (typeof dialogueTurns === "number" ? String(dialogueTurns) : "Duel")
+                        : tDb("arena.recap_debate_mode", "Débat structuré")}
+                    </span>
+                  </div>
+                </div>
+                {distinctWarning && (
+                  <div className="mb-3 rounded-lg border border-amber-700/60 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
+                    {distinctWarning}
+                  </div>
+                )}
+                {framing && (
               <div className="rounded-xl border border-indigo-900/60 bg-slate-900/90 backdrop-blur-sm p-5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
